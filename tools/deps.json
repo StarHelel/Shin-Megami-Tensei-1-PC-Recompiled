@@ -1,0 +1,27 @@
+{
+  "_comment": "Everything the installer may download (tools/install_run.ps1). Only these URLs are ever fetched. Pinned versions. 'sha256': null = recorded on first download in build/download_hashes.txt. Nothing here is redistributed by Kongo (Constitution art. I.3).",
+  "winget": [
+    { "id": "Git.Git", "check": "git", "why": "baixar o PSXRecomp (e o bash que os scripts dele usam)",
+      "fallback": { "url": "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.2/Git-2.47.1.2-64-bit.exe",
+                    "args": "/VERYSILENT /NORESTART /CURRENTUSER" } },
+    { "id": "Python.Python.3.12", "check": "python", "why": "ferramentas do disco, do PSXRecomp e das texturas",
+      "fallback": { "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe",
+                    "args": "/quiet InstallAllUsers=0 PrependPath=1 Include_launcher=0" } }
+  ],
+  "git": [
+    { "name": "PSXRecomp", "url": "https://github.com/RetroPortingToolKit/psxrecomp.git",
+      "commit": "c6d850a17e7e6365840cdf50a30df12861cb8d24", "dir": "third_party/psxrecomp",
+      "license": "PolyForm Noncommercial 1.0.0 + PERMISSIONS.md" }
+  ],
+  "toolchain": { "name": "cmake-clang-v1 (RetroPorting-Toolchains)", "how": "psxrecomp_cli.py ensure-toolchain",
+                 "why": "clang, CMake e Ninja usados para compilar o jogo" },
+  "files": [
+    { "name": "Real-ESRGAN ncnn Vulkan", "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
+      "sha256": null, "unzip": "third_party/realesrgan", "license": "BSD-3-Clause (models: BSD-3-Clause)", "required": true,
+      "why": "upscaling por IA das texturas do jogo, feito no PC do usuário" },
+    { "name": "NVIDIA Streamline SDK (DLSS)", "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+      "sha256": null, "unzip": "third_party/streamline", "license": "NVIDIA RTX SDKs license",
+      "required": false, "when": "rtx", "local": "C:\\DLSS",
+      "copy": { "from": "bin/x64", "to": "build/game", "files": ["sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "nvngx_dlss.dll"] } }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "_comment": "Identity of the only accepted disc and of the English fan patch. Hashes, sizes and addresses only (Constitution art. I.4).",
+  "name": "Shin Megami Tensei (PlayStation)",
+  "serial": "SLPS-03170",
+  "region": "NTSC-J",
+  "disc": {
+    "tracks": 1,
+    "mode": "MODE2/2352",
+    "bin_size": 132443472,
+    "bin_sha1": "74e08833f2bfbae77e28ff06c66915a666d9fb86",
+    "redump_bin_name": "Shin Megami Tensei (Japan) [SLPS-03170].bin"
+  },
+  "boot_exe": {
+    "path": "SLPS_031.70",
+    "size": 688128,
+    "sha1_jp": "6f47610e33692a5c0f37695c855d79a1b7af7fe7",
+    "sha1_en": "38462e4b9b8f979dea440cab0e7c72c0d2943d3a",
+    "load_address": "0x80010000",
+    "entry_pc": "0x80013FDC",
+    "text_size": "0x000A7800",
+    "stack": "0x801FFF00"
+  },
+  "translation": {
+    "name": "Shin Megami Tensei PS1 English Translation 1.1",
+    "authors": "Tom (translation), Fothsid (hacking), FlashPV (logo)",
+    "file": "ShinMegamiTenseiPS1_English_v1.1.xdelta",
+    "patch_sha1": "a2ecb2872687be91d45ef2e92b936960ff65e808",
+    "patched_bin_sha1": "0935ad3a4c978d25030f4233efe559b50cdb6790",
+    "notes": "v1.1 rewrote the overlay loader so it no longer patches code at run time (no instruction-cache flushes): good for static recompilation."
+  },
+  "files_on_disc": ["SYSTEM.CNF", "SLPS_031.70", "DUMMY.DAT", "OP01.STR", "OP02_A.STR", "KONGO.STR", "TERMINAL.STR", "G_OVER00.STR", "END00.STR"]
+}

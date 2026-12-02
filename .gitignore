@@ -1,0 +1,24 @@
+# Constitution art. I.2: everything derived from the game stays out of git
+/rom/
+/disc/
+/generated/
+/build/
+/cache/
+/textures/
+/save/
+/third_party/
+*.bin
+*.cue
+*.iso
+*.STR
+__pycache__/
+# title project: framework junction and build outputs (the recompiled C is game-derived: art. I.1)
+/port/Kongo/psxrecomp
+/port/Kongo/build-*/
+/port/Kongo/.cache/
+/port/Kongo/saves/
+/port/*.log
+/Kongo.exe
+/kongo.ini
+/port/Kongo/generated/
+/port/Kongo/.gitmodules

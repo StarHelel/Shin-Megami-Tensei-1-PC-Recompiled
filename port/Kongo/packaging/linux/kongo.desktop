@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kongo
+Exec=Kongo
+Icon=kongo
+Categories=Game;
+Terminal=false

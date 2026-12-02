@@ -1,0 +1,48 @@
+{
+  "format_version": 1,
+  "game": {
+    "name": "Kongo",
+    "id": "SLPS-03170",
+    "boot_exe": "SLPS_031.70"
+  },
+  "marketing": {
+    "description": "",
+    "publisher": "",
+    "year": "",
+    "region": "Japan",
+    "players": 1
+  },
+  "rom_identity": {
+    "cue_name": "smt1_en.cue",
+    "bin_name": "smt1_en.bin",
+    "track_counts": [
+      1
+    ],
+    "require_cue": true,
+    "data_track": {
+      "size": 132443472,
+      "md5": "ea20a749fb155f43df8cbb1353c438f5",
+      "sha1": "0935ad3a4c978d25030f4233efe559b50cdb6790",
+      "crc32": "e323dd1b"
+    },
+    "disc_fp": "fd3e05c30eb86d8fda46bfcfb757008ebdf27070d0d5aa10157f20fe159229c6"
+  },
+  "exe": {
+    "load_address": "0x80010000",
+    "entry_pc": "0x80013FDC",
+    "text_size": "0x000A7800",
+    "stack_base": "0x801FFFF0"
+  },
+  "seeds": {
+    "count": 1690,
+    "source": "boot_exe_jal"
+  },
+  "warnings": [
+    "cue has only 1 TRACK \u2014 Track-01-only dumps fail multi-track netplay/catalog gates; prefer a full Redump cue."
+  ],
+  "notes": [
+    "entry_pc/load_address/text_size/stack_base taken from PS-X EXE header.",
+    "seeds are first-pass boot-EXE JAL targets (+ entry); expect to grow as overlays / runtime paths are discovered.",
+    "required_disc_fp is psxrecomp-toc-v1 (matches runtime DiscIdentity)."
+  ]
+}

@@ -1,0 +1,54 @@
+# Autofilled by tools/new_project_layout/probe_disc.py from your legal dump.
+# Review before shipping. Runtime quirks / overlay seeds still need hand work.
+
+[game]
+name = "Kongo"
+id = "SLPS-03170"
+players = 1
+exe = "disc/SLPS_031.70"
+disc = "../../disc/smt1_en.cue"
+load_address = "0x80010000"
+entry_pc = "0x80013FDC"
+text_size = "0x000A7800"
+stack_base = "0x801FFFF0"
+
+# Digests are for data Track 01 (first BINARY FILE / TRACK 01).
+[prepare_disc]
+out_dir = "disc"
+bin_name = "smt1_en.bin"
+cue_name = "smt1_en.cue"
+boot_exe = "SLPS_031.70"
+known_sizes = [132443472]
+known_md5 = [
+  "ea20a749fb155f43df8cbb1353c438f5",
+]
+known_sha1 = [
+  "0935ad3a4c978d25030f4233efe559b50cdb6790",
+]
+known_crc32 = [
+  "e323dd1b",
+]
+
+[recompiler]
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "generated"
+strict = true
+
+[runtime]
+window_title = "Shin Megami Tensei"
+memcard_dir = "saves"
+overlay_cache = true
+
+[video]
+renderer = "opengl"
+aspect_ratio = "4:3"
+
+[controller]
+default_mode = "digital"
+
+# Online mount gate: digests + track count + optional TOC fingerprint
+# (see docs/NETPLAY.md).
+[netplay]
+require_cue = true
+required_tracks = 1
+required_disc_fp = "fd3e05c30eb86d8fda46bfcfb757008ebdf27070d0d5aa10157f20fe159229c6"

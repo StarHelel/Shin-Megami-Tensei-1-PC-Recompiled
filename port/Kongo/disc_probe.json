@@ -1,0 +1,31 @@
+{
+  "cue_path": "C:\\claudeworks\\SMT1_PSX\\disc\\smt1_en.cue",
+  "cue_name": "smt1_en.cue",
+  "bin_name": "smt1_en.bin",
+  "track_count": 1,
+  "data_track_size": 132443472,
+  "data_track_md5": "ea20a749fb155f43df8cbb1353c438f5",
+  "data_track_sha1": "0935ad3a4c978d25030f4233efe559b50cdb6790",
+  "data_track_crc32": "e323dd1b",
+  "boot_exe": "SLPS_031.70",
+  "serial": "SLPS-03170",
+  "serial_exe": "SLPS_031.70",
+  "volume_id": "",
+  "display_name": "Kongo",
+  "load_address": "0x80010000",
+  "entry_pc": "0x80013FDC",
+  "text_size": "0x000A7800",
+  "stack_base": "0x801FFFF0",
+  "require_cue": true,
+  "required_disc_fp": "fd3e05c30eb86d8fda46bfcfb757008ebdf27070d0d5aa10157f20fe159229c6",
+  "boot_exe_sha256": "7f8ff1a2b8bad2f6a9e9734207d6df093be0e2c152e098339b7a33bdaaf27794",
+  "seed_count": 1690,
+  "warnings": [
+    "cue has only 1 TRACK \u2014 Track-01-only dumps fail multi-track netplay/catalog gates; prefer a full Redump cue."
+  ],
+  "notes": [
+    "entry_pc/load_address/text_size/stack_base taken from PS-X EXE header.",
+    "seeds are first-pass boot-EXE JAL targets (+ entry); expect to grow as overlays / runtime paths are discovered.",
+    "required_disc_fp is psxrecomp-toc-v1 (matches runtime DiscIdentity)."
+  ]
+}

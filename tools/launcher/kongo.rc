@@ -1,0 +1,22 @@
+// Version info and the manifest (DPI awareness, modern controls) for Kongo.exe
+#include <winver.h>
+1 24 "kongo.manifest"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "Kongo - Shin Megami Tensei (PS1) PC port launcher"
+      VALUE "ProductName", "Kongo"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "LegalCopyright", "Free fan project; no game data included"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

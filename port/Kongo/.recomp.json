@@ -1,0 +1,13 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Kongo",
+  "system": "PS1",
+  "type": "recomp",
+  "toolchain": "psxrecomp",
+  "status": "exploring",
+  "project": "psxrecomp.ico",
+  "original": {
+    "region": "Japan",
+    "serial": "SLPS-03170"
+  }
+}
