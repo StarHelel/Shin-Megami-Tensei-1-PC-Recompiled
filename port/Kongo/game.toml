@@ -45,6 +45,10 @@ aspect_ratio = "4:3"
 
 [controller]
 default_mode = "digital"
+# [KONGO] T030: the game is digital, so the left stick is folded onto the D-pad; the framework's 10% (3277)
+# made a light touch step menu selections. ~50% needs a deliberate push. The launcher can change it
+# (settings.toml [controller] p1_deadzone).
+deadzone = 16384
 
 # Online mount gate: digests + track count + optional TOC fingerprint
 # (see docs/NETPLAY.md).

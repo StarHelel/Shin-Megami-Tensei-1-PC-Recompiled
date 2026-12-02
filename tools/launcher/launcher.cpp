@@ -97,7 +97,7 @@ static const char *const k_tr[][3] = {
      "English translation: Tom, Fothsid and FlashPV. Base: PSXRecomp (PolyForm Noncommercial).",
      "No incluye archivos del juego: usa solo tu propia copia. Proyecto de fans gratuito, sin relación con Atlus, SEGA "
      "ni Sony. Traducción inglesa: Tom, Fothsid y FlashPV. Base: PSXRecomp (PolyForm Noncommercial)."},
-    {"Igual à janela", "Match the window", "Igual que la ventana"},
+    {"Igual à tela", "Match the screen", "Igual que la pantalla"},
     {"Suave (bilinear)", "Smooth (bilinear)", "Suave (bilineal)"},
     {"Nítida (original)", "Sharp (original)", "Nítida (original)"},
     {"Estável", "Stable", "Estable"},
@@ -105,6 +105,10 @@ static const char *const k_tr[][3] = {
     {"60 FPS (quadros intermediários gerados)", "60 FPS (in-between frames generated)", "60 FPS (fotogramas intermedios generados)"},
     {"(precisa de instalação)", "(needs install)", "(necesita instalación)"},
     {"ok", "ok", "ok"},
+    {"Zona morta do analógico", "Analog stick dead zone", "Zona muerta del analógico"},
+    {"Quanto o analógico precisa ser inclinado para contar como direcional. Maior = menos sensível.",
+     "How far the stick must be tilted to count as the D-pad. Higher = less sensitive.",
+     "Cuánto hay que inclinar el analógico para que cuente como cruceta. Mayor = menos sensible."},
 };
 static const char *T(const char *pt) {
     if (g_lang == 0) return pt;
@@ -117,9 +121,12 @@ static std::string g_root;
 static std::string path(const char *rel) { return g_root + "\\" + rel; }
 static bool exists(const std::string &p) { return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
-static const char *const k_res_ini[] = {"match", "1x", "2x", "3x", "4x", "5x", "6x", "8x"};
+
+// internal resolution: PSXRecomp [video] internal_resolution choices (player_settings.h); "display" = match the screen
+static const char *const k_res_ini[] = {"display", "1x", "2x", "3x", "4x", "6x", "8x", "720p", "1080p", "1440p", "4k"};
+static const int k_nres = 11;
 static const char *const k_res_ui[] = {"", "1x - 320x240 (PS1)", "2x - 640x480", "3x - 960x720", "4x - 1280x960",
-                                       "5x - 1600x1200", "6x - 1920x1440", "8x - 2560x1920 (4K)"};
+                                       "6x - 1920x1440", "8x - 2560x1920", "720p", "1080p", "1440p", "4K (2160p)"};
 static const char *const k_wins[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"};
 static const char *const k_dlss_ini[] = {"off", "dlaa", "quality"};
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
@@ -128,7 +135,7 @@ static const char *const k_icon_ui[] = {"", "Xbox", "PlayStation 4", "PlayStatio
 
 struct Cfg {
     int lang = 0, res = 0, win = 2, fullscreen = 1, fps60 = 1, vsync = 1, dlss = 0, tex4k = 1, texfilter = 1, pgxp = 1;
-    int icons = 0, confirm_west = 0, volume = 100, spu_hq = 1;
+    int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
     std::string disc;
 };
 static Cfg g;
@@ -155,13 +162,13 @@ static void load() {
         auto num = [&](const char *name, int &dst) { if (!strcmp(k, name)) dst = atoi(v); };
         static const char *const langs[] = {"pt-BR", "en", "es"};
         pick("launcher_lang", g.lang, langs, 3);
-        pick("internal_resolution", g.res, k_res_ini, 8);
+        pick("internal_resolution", g.res, k_res_ini, k_nres);
         pick("window", g.win, k_wins, 5);
         pick("dlss", g.dlss, k_dlss_ini, 3);
         pick("texture_filtering", g.texfilter, k_tex_ini, 3);
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
-        num("pgxp", g.pgxp); num("confirm_west", g.confirm_west); num("volume", g.volume); num("spu_hq", g.spu_hq);
+        num("pgxp", g.pgxp); num("confirm_west", g.confirm_west); num("volume", g.volume); num("spu_hq", g.spu_hq); num("stick_deadzone", g.stick_dz);
         if (!strcmp(k, "disc")) g.disc = v;
     }
     fclose(f);
@@ -174,8 +181,8 @@ static bool save() {
     fprintf(f, "# Kongo launcher settings (written by Kongo.exe)\n");
     fprintf(f, "launcher_lang=%s\ninternal_resolution=%s\nwindow=%s\nfullscreen=%d\nfps60=%d\nvsync=%d\ndlss=%s\n",
             langs[g.lang], k_res_ini[g.res], k_wins[g.win], g.fullscreen, g.fps60, g.vsync, k_dlss_ini[g.dlss]);
-    fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\ndisc=%s\n",
-            g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.disc.c_str());
+    fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\ndisc=%s\n",
+            g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz, g.disc.c_str());
     fclose(f);
     return true;
 }
@@ -337,30 +344,65 @@ static bool write_runtime_settings(const std::string &exe) {
     std::string dir = exe.substr(0, exe.find_last_of('\\'));
     FILE *f = fopen((dir + "\\settings.toml").c_str(), "w");
     if (!f) return false;
-    // (keys from PSXRecomp recompiler/src/player_settings.h; "match" leaves the title's automatic choice)
-    fprintf(f, "# Written by the Kongo launcher on every Play (edit kongo.ini or use the launcher)\n[video]\n");
-    if (g.res > 0) fprintf(f, "internal_resolution = \"%s\"\n", k_res_ini[g.res]);
+    // (keys from PSXRecomp recompiler/src/player_settings.h and config_loader.cpp, UserSettings)
+    fprintf(f, "# Written by the Kongo launcher on every Play (edit kongo.ini or use the launcher)\nsettings_format = 2\n\n[video]\n");
+    fprintf(f, "internal_resolution = \"%s\"\n", k_res_ini[g.res]);
+    fprintf(f, "window_width = %d\n", atoi(k_wins[g.win]));  // the height follows the 4:3 game image
+    fprintf(f, "fullscreen = %d\n", g.fullscreen ? 1 : 0);   // 1 = borderless desktop fullscreen
+    fprintf(f, "vsync = \"%s\"\n", g.vsync ? "on" : "off");
     fprintf(f, "texture_filtering = \"%s\"\n", k_tex_ini[g.texfilter]);
     fprintf(f, "geometry_correction = %s\nperspective_texturing = %s\n", g.pgxp ? "true" : "false", g.pgxp ? "true" : "false");
-    fprintf(f, "\n[audio]\nspu_hq = %s\n", g.spu_hq ? "true" : "false");
+    fprintf(f, "\n[audio]\nvolume = %d\nspu_hq = %s\n", g.volume, g.spu_hq ? "true" : "false");
+    // the game is digital: the left stick folds onto the D-pad past this much travel (raw SDL axis units)
+    fprintf(f, "\n[controller]\np1_deadzone = %d\n", g.stick_dz * 32767 / 100);
     fclose(f);
     return true;
+}
+// Confirm button: the game confirms with ○ and cancels with ✕ (Japanese layout). "Western" swaps them in the runtime's
+// maps, so the bottom face button (✕ on PlayStation, A on Xbox; SDL "a") and the X key confirm. Only the cross/circle
+// lines are rewritten: every other binding the player made stays as it is. The files exist after the first run.
+static void rewrite_lines(const std::string &file, bool aligned, const char *cross_val, const char *circle_val) {
+    FILE *f = fopen(file.c_str(), "r");
+    if (!f) return;
+    std::string out;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        std::string l = line;
+        auto is_key = [&](const char *k) {
+            size_t n = strlen(k);
+            return !l.compare(0, n, k) && l.size() > n && (l[n] == ' ' || l[n] == '=');
+        };
+        // (keybinds.ini aligns its values in a column; input.ini uses "key = value")
+        if (is_key("cross")) l = std::string(aligned ? "cross     = " : "cross = ") + cross_val + "\n";
+        else if (is_key("circle")) l = std::string(aligned ? "circle    = " : "circle = ") + circle_val + "\n";
+        out += l;
+    }
+    fclose(f);
+    f = fopen(file.c_str(), "w");
+    if (!f) return;
+    fputs(out.c_str(), f);
+    fclose(f);
+}
+static void write_confirm_layout(const std::string &dir) {
+    bool west = g.confirm_west != 0;
+    // input.ini [mapping] (controllers):  cross = a / circle = b  is the original layout
+    rewrite_lines(dir + "\\input.ini", false, west ? "b" : "a", west ? "a" : "b");
+    // keybinds.ini (keyboard, every player): X = cross / S = circle is the original layout
+    rewrite_lines(dir + "\\keybinds.ini", true, west ? "S" : "X", west ? "X" : "S");
 }
 static std::string g_status;
 static bool launch() {
     std::string exe = game_exe();
     if (exe.empty() || !save() || !write_runtime_settings(exe)) { g_status = T("Não foi possível abrir o jogo."); return false; }
     // Settings the runtime does not read from settings.toml yet travel as environment (Kongo runtime hooks, T020-T050)
-    SetEnvironmentVariableA("KONGO_WINDOW", k_wins[g.win]);
-    SetEnvironmentVariableA("KONGO_FULLSCREEN", g.fullscreen ? "1" : "0");
     SetEnvironmentVariableA("KONGO_FPS", g.fps60 ? "60" : "30");
-    SetEnvironmentVariableA("KONGO_VSYNC", g.vsync ? "1" : "0");
     SetEnvironmentVariableA("KONGO_DLSS", g_rtx && have_dlss_files() ? k_dlss_ini[g.dlss] : "off");
     SetEnvironmentVariableA("KONGO_DLSS_PRESET", "K");
     SetEnvironmentVariableA("KONGO_TEXTURES_4K", g.tex4k && have_tex4k() ? path("textures\\SLPS-03170").c_str() : "");
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
     std::string dir = exe.substr(0, exe.find_last_of('\\'));
+    write_confirm_layout(dir);
     std::string cmd = "\"" + exe + "\" --no-launcher --disc \"" + path("disc\\smt1_en.cue") + "\"";
     STARTUPINFOA si{sizeof si};
     PROCESS_INFORMATION pi{};
@@ -384,10 +426,10 @@ static void combo(const char *label, int *v, const char *const *items, int n) {
 }
 static void tab_graphics() {
     ImGui::PushItemWidth(380 * g_scale);
-    const char *res[8];
-    res[0] = T("Igual à janela");
-    for (int i = 1; i < 8; i++) res[i] = k_res_ui[i];
-    ImGui::Combo(T("Resolução interna"), &g.res, res, 8);
+    const char *res[k_nres];
+    res[0] = T("Igual à tela");
+    for (int i = 1; i < k_nres; i++) res[i] = k_res_ui[i];
+    ImGui::Combo(T("Resolução interna"), &g.res, res, k_nres);
     ImGui::Combo(T("Janela"), &g.win, k_wins, 5);
     bool fs = g.fullscreen, vs = g.vsync, t4 = g.tex4k, pg = g.pgxp;
     ImGui::Checkbox(T("Tela cheia"), &fs);
@@ -422,6 +464,8 @@ static void tab_controls() {
     ImGui::Combo(T("Ícones de botão"), &g.icons, ic, 6);
     static const char *const cw[] = {"Japonês (○ confirma)", "Ocidental (✕ / A confirma)"};
     combo("Confirmar / cancelar", &g.confirm_west, cw, 2);
+    ImGui::SliderInt(T("Zona morta do analógico"), &g.stick_dz, 10, 80, "%d%%");
+    ImGui::SetItemTooltip("%s", T("Quanto o analógico precisa ser inclinado para contar como direcional. Maior = menos sensível."));
     ImGui::PopItemWidth();
     ImGui::TextDisabled("%s", T("Os ícones são feitos das texturas do próprio jogo durante a instalação."));
     ImGui::Separator();
@@ -528,6 +572,12 @@ int main(int argc, char **argv) {
     // --shot <file.bmp> [tab]: render a few frames of that tab, save the window as a BMP and quit (tests)
     const char *shot = argc > 2 && !strcmp(argv[1], "--shot") ? argv[2] : NULL;
     int shot_tab = argc > 3 ? atoi(argv[3]) : 0, frame_no = 0;
+    // --play: what the Play button does (writes settings.toml from kongo.ini, starts the game) without the window (tests)
+    if (argc > 1 && !strcmp(argv[1], "--play")) {
+        load();
+        detect_gpu();
+        return launch() ? 0 : 1;
+    }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) && !SDL_Init(SDL_INIT_VIDEO)) {
         MessageBoxA(NULL, SDL_GetError(), "Kongo", MB_ICONERROR);
         return 1;
