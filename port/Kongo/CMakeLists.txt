@@ -24,6 +24,9 @@ set(PSX_RECOMP_UI OFF CACHE BOOL
 # endif()
 # First-run setup wizard -- enable after testing:
 # set(PSX_SETUP_WIZARD ON CACHE BOOL "..." FORCE)
+# [KONGO] The game renders with OpenGL (HD textures are OpenGL-only). The framework's Vulkan backend would pick up
+# MSYS2's headers, which break the toolchain's libc++; DLSS uses its own GL->Vulkan bridge (T050).
+set(PSX_ENABLE_VULKAN OFF CACHE BOOL "Kongo: no framework Vulkan renderer" FORCE)
 include("${PSXRECOMP_ROOT}/runtime/runtime.cmake")
 
 # This project's own mod catalog. The FRAMEWORK stages it -- together with its
@@ -53,6 +56,8 @@ psxrecomp_add_game_runtime(psx-runtime
     # it fails instead of building a setup host.
     GEN_MARKER "generated/SLPS_031.70_dispatch.c"
     GEN_FULL_GLOB "generated/SLPS_031.70_full_*.c"
+    # [KONGO] title code: 60 FPS hooks (T021)
+    EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_fps.c"
     # CODEGEN_SETUP_SOURCES -- add with recomp-ui / wizard later
 )
 
