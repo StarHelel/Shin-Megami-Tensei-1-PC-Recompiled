@@ -62,10 +62,11 @@ psxrecomp_add_game_runtime(psx-runtime
     # CODEGEN_SETUP_SOURCES -- add with recomp-ui / wizard later
 )
 
-# [KONGO] T050: Streamline SDK headers (the DLLs are loaded at run time from the exe's folder; the installer copies
-# them from the SDK's bin/x64). D3D12 / DXGI / OpenGL import libraries come with the toolchain.
-set(KONGO_STREAMLINE_DIR "C:/DLSS" CACHE PATH "NVIDIA Streamline SDK (include/sl.h)")
-target_include_directories(psx-runtime PRIVATE "${KONGO_STREAMLINE_DIR}/include")
+# [KONGO] T050: Streamline SDK headers, kept in external/streamline (MIT). The DLLs are loaded at run time from the
+# exe's folder; the installer copies them from the SDK's bin/x64 (dev builds: from KONGO_STREAMLINE_DIR, below).
+# D3D12 / DXGI / OpenGL import libraries come with the toolchain.
+set(KONGO_STREAMLINE_DIR "C:/DLSS" CACHE PATH "NVIDIA Streamline SDK (bin/x64 DLLs for dev builds)")
+target_include_directories(psx-runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/external/streamline/include")
 target_link_libraries(psx-runtime PRIVATE d3d12 dxgi opengl32)
 set(_KONGO_SL_DLLS sl.interposer.dll sl.common.dll sl.dlss.dll sl.dlss_g.dll sl.reflex.dll sl.pcl.dll
     nvngx_dlss.dll nvngx_dlssg.dll)

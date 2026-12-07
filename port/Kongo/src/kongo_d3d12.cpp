@@ -9,7 +9,7 @@
 // The PS1 has no depth buffer and the renderer no motion vectors: both are tagged as constant (far depth, zero motion);
 // DLSS-G then works from its optical flow.
 //
-// Turned on by KONGO_PRESENT=d3d12 (dev; settings/launcher later). KONGO_DLSS=off and KONGO_FG=off turn the two features
+// Turned on by KONGO_PRESENT=d3d12 (the launcher sets it, with KONGO_VSYNC). KONGO_DLSS=off and KONGO_FG=off turn the two features
 // off one at a time. Anything missing (no DLLs, no RTX GPU, no GL interop) -> logged once, GL keeps presenting as before.
 #include <windows.h>
 #include <d3d12.h>
@@ -29,6 +29,9 @@
 #include <sl_pcl.h>
 
 extern "C" int (*psx_present_override)(void *sdl_window);  // gpu_gl_renderer.c (patched)
+extern "C" uint64_t psx_get_cycle_count(void);              // guest CPU cycles (psx_cycles.h)
+extern "C" uint32_t g_psx_vblank_cycles;                    // guest cycles per VBlank (psx_video_timing.h)
+extern "C" volatile uint32_t g_kongo_display_flips;         // the game's display flips (gpu.c, patched)
 
 // stderr, and KONGO_D3D12_LOG=<file> (the test scripts don't capture stderr)
 static void LOG(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -103,6 +106,7 @@ static PFun_slReflexSetOptions *p_slReflexSetOptions;
 static PFun_slReflexSleep *p_slReflexSleep;
 static PFun_slPCLSetMarker *p_slPCLSetMarker;
 static bool sl_ok, dlss_ok, fg_ok, want_dlss, want_fg;
+static bool fg_on = true;  // FG mode last set (turned off while the game itself runs at 60: see fg_policy)
 
 // ---- D3D12 ----
 static const UINT kBuffers = 3;
@@ -115,8 +119,9 @@ static ID3D12Fence *fence;
 static UINT64 fence_value, frame_fence[kBuffers];
 static HANDLE fence_event;
 static IDXGIFactory4 *factory;           // Streamline's proxy
+static IDXGIFactory4 *native_factory;    // (window association)
 static IDXGISwapChain3 *swap;
-static bool tearing;
+static bool tearing, vsync;
 static HWND hwnd;
 static UINT sw_w, sw_h;                  // swapchain (= window client) size
 static ID3D12Resource *shared_tex;       // GL writes the frame here
@@ -322,6 +327,7 @@ static void set_fg_options(bool on) {
     if (!fg_ok) return;
     sl::DLSSGOptions o{};
     o.mode = on ? sl::DLSSGMode::eOn : sl::DLSSGMode::eOff;
+    o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;  // (switched off/on by fg_policy without reallocating)
     o.numFramesToGenerate = 1;  // 2x
     o.numBackBuffers = kBuffers;
     o.mvecDepthWidth = o.colorWidth = sw_w;
@@ -334,13 +340,15 @@ static void set_fg_options(bool on) {
     if (r != sl::Result::eOk) LOG("slDLSSGSetOptions failed: %d\n", (int)r);
 }
 
-static bool init(SDL_Window *win) {
-    hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
-    if (!hwnd || !load_gl()) return false;
+// Streamline, the device and the queue: slow (Streamline loads its plugins and the DLSS models, ~3 s), so it runs on
+// its own thread from program start; OpenGL presents until it is done (in the first present it stalled the game long
+// enough for the runtime's freeze detector to write a 15 MB dump on every start).
+static volatile LONG dev_state;  // 0 = loading, 1 = ready, -1 = failed
+static bool init_device(void) {
     want_dlss = !env_off("KONGO_DLSS");
     want_fg = !env_off("KONGO_FG");
     load_streamline();
-    IDXGIFactory4 *native_factory = nullptr;
+    native_factory = nullptr;
     if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&native_factory)))) { LOG("CreateDXGIFactory2 failed\n"); return false; }
     IDXGIAdapter1 *adapter = nullptr;
     IDXGIFactory6 *f6 = nullptr;
@@ -406,6 +414,17 @@ static bool init(SDL_Window *win) {
     hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     hd.NumDescriptors = 2;
     if (FAILED(dev->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&rtv_heap)))) return false;
+    return true;
+}
+static DWORD WINAPI device_thread(void *) {
+    InterlockedExchange(&dev_state, init_device() ? 1 : -1);
+    return 0;
+}
+
+// The swapchain and the textures, on the GL thread at the first present after the device is ready.
+static bool init(SDL_Window *win) {
+    hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    if (!hwnd || !load_gl()) return false;
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(win, &w, &h);
     sw_w = (UINT)(w > 0 ? w : 1);
@@ -427,9 +446,19 @@ static bool init(SDL_Window *win) {
     s1->Release();
     if (FAILED(hr)) return false;
     if (!make_size_dependent(sw_w, sw_h)) return false;
-    set_fg_options(true);
-    LOG("presenting %ux%u through D3D12; DLAA %s, frame generation %s\n", sw_w, sw_h, dlss_ok ? "on (preset K)" : "off",
-        fg_ok ? "2x" : "off");
+    set_fg_options(fg_on);
+    // V-Sync (KONGO_VSYNC, from the launcher; on by default). With FG only if this DLSS-G build supports it.
+    vsync = !env_off("KONGO_VSYNC");
+    if (vsync && fg_ok) {
+        sl::DLSSGState s{};
+        sl::ViewportHandle vp(0);
+        if (p_slDLSSGGetState(vp, s, nullptr) != sl::Result::eOk || s.bIsVsyncSupportAvailable != sl::Boolean::eTrue) {
+            LOG("V-Sync not supported with frame generation here: off\n");
+            vsync = false;
+        }
+    }
+    LOG("presenting %ux%u through D3D12; DLAA %s, frame generation %s, V-Sync %s\n", sw_w, sw_h,
+        dlss_ok ? "on (preset K)" : "off", fg_ok ? "2x" : "off", vsync ? "on" : "off");
     return true;
 }
 
@@ -443,7 +472,7 @@ static void resize(UINT w, UINT h) {
     sw_w = w;
     sw_h = h;
     if (!make_size_dependent(w, h)) { failed = true; return; }
-    set_fg_options(true);
+    set_fg_options(fg_on);
     LOG("resized to %ux%u\n", w, h);
 }
 
@@ -492,11 +521,62 @@ static void set_constants(const sl::FrameToken &token) {
     p_slSetConstants(c, token, vp);
 }
 
+// Frame generation follows the game's own frame rate. The runtime presents every VBlank (60 per second) and repeats
+// the image when the game draws at 30, so the rate comes from the game's display flips (GP1(05h) with a new address,
+// counted by the patched gpu.c). SMT1 draws most scenes every 2nd VBlank (30 FPS) but some menus every VBlank (60).
+//  - game at 30 (about half the VBlanks bring a new image): FG on, and the repeated VBlanks are not presented, so the
+//    swapchain gets 30 real frames and FG puts one in between of each pair (60 on screen);
+//  - game at 60: FG off (FG 2x would ask for 120 images per second, and with V-Sync on a 60 Hz screen that halved the
+//    game: slow menus, user report 2026-12-07).
+// Never two VBlanks skipped in a row, so a scene that draws without flipping keeps 30 updates per second.
+// KONGO_FG_AUTO=off keeps FG always on (old behaviour); KONGO_D3D12_STATS=1 logs the rates every 2 s.
+// Returns true when this VBlank's image is a repeat that FG replaces (not presented).
+static bool fg_policy(void) {
+    static uint32_t last_flips;
+    static bool hist[16], skipped_last;
+    static int hn;
+    static uint64_t stat_t0, stat_cyc0;
+    static uint32_t stat_vbl, stat_new, stat_pres;
+    const uint32_t flips = g_kongo_display_flips;
+    const bool fresh = flips != last_flips;
+    last_flips = flips;
+    hist[hn++ % 16] = fresh;
+    if (fg_ok && hn >= 16 && !env_off("KONGO_FG_AUTO")) {
+        int n = 0;
+        for (bool v : hist) n += v;
+        const bool want = fg_on ? n <= 11 : n <= 9;  // 16 VBlanks: ~8 new at 30 FPS, 16 at 60
+        if (want != fg_on) {
+            fg_on = want;
+            set_fg_options(fg_on);
+            LOG("frame generation %s (%d new images in 16 VBlanks)\n", fg_on ? "on" : "off", n);
+        }
+    }
+    const bool skip = fg_ok && fg_on && !fresh && !skipped_last && !env_off("KONGO_FG_AUTO");
+    skipped_last = skip;
+    static int stats = -1;
+    if (stats < 0) { const char *e = getenv("KONGO_D3D12_STATS"); stats = e && *e == '1'; }
+    if (stats) {
+        const uint64_t now = SDL_GetTicksNS(), cyc = psx_get_cycle_count();
+        if (!stat_t0) { stat_t0 = now; stat_cyc0 = cyc; }
+        stat_vbl++; stat_new += fresh; stat_pres += !skip;
+        if (now - stat_t0 >= 2000000000ull) {
+            const double sec = (now - stat_t0) / 1e9;
+            LOG("stats: %.1f VBlanks/s presented by the runtime, %.1f new game images/s, %.1f sent to the swapchain/s, "
+                "guest speed %.1f VBlanks/s (59.94 = full), FG %s\n", stat_vbl / sec, stat_new / sec, stat_pres / sec,
+                g_psx_vblank_cycles ? (double)(cyc - stat_cyc0) / g_psx_vblank_cycles / sec : 0.0, fg_ok && fg_on ? "on" : "off");
+            stat_t0 = now; stat_cyc0 = cyc; stat_vbl = stat_new = stat_pres = 0;
+        }
+    }
+    return skip;
+}
+
 static int present(void *sdl_window) {
     if (failed) return 0;
     SDL_Window *win = (SDL_Window *)sdl_window;
     if (!swap) {
-        if (!init(win)) {
+        const LONG st = dev_state;
+        if (st == 0) return 0;  // still loading: OpenGL presents this frame
+        if (st < 0 || !init(win)) {
             failed = true;
             LOG("falling back to OpenGL presentation\n");
             return 0;
@@ -508,6 +588,7 @@ static int present(void *sdl_window) {
         resize((UINT)ww, (UINT)wh);
         if (failed) return 0;
     }
+    if (fg_policy()) return 1;  // a repeated image: FG generates the frame in its place
     sl::FrameToken *token = nullptr;
     const bool sl_frame = sl_ok && p_slGetNewFrameToken && p_slGetNewFrameToken(token, &frame_index) == sl::Result::eOk && token;
     if (sl_frame && p_slPCLSetMarker) {
@@ -588,8 +669,8 @@ static int present(void *sdl_window) {
         p_slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *token);
         p_slPCLSetMarker(sl::PCLMarker::ePresentStart, *token);
     }
-    // FG paces the generated frame itself; with vsync off let it tear-free through flip (tearing only if allowed)
-    const UINT sync = fg_ok ? 0 : 1;
+    // FG paces the generated frame itself (Present with interval 1 is supported when bIsVsyncSupportAvailable)
+    const UINT sync = vsync ? 1 : 0;
     HRESULT hr = swap->Present(sync, (sync == 0 && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0);
     if (sl_frame && p_slPCLSetMarker) p_slPCLSetMarker(sl::PCLMarker::ePresentEnd, *token);
     queue->Signal(fence, ++fence_value);
@@ -620,6 +701,9 @@ struct Install {
         if (e && !_stricmp(e, "d3d12")) {
             psx_present_override = present;
             atexit(shutdown_d3d12);
+            HANDLE t = CreateThread(nullptr, 0, device_thread, nullptr, 0, nullptr);
+            if (t) CloseHandle(t);
+            else dev_state = -1;
         }
     }
 } install;

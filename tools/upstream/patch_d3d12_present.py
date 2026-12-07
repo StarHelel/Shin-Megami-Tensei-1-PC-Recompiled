@@ -2,7 +2,9 @@
 """[KONGO] T050: give the OpenGL renderer's one window swap (gl_window_swap) an override, so Kongo can present the
 finished frame through DirectX 12 (port/Kongo/src/kongo_d3d12.cpp: DLAA + DLSS Frame Generation via Streamline).
 psx_present_override stays NULL unless KONGO_PRESENT=d3d12; when it returns 0 (D3D12 unavailable) the GL swap runs
-as before. Idempotent; stops if an anchor moved (Constitution art. VI).
+as before. Also counts the game's display flips (GP1(05h) with a new address = a new game frame): the runtime
+presents every VBlank, so frame generation needs this to tell a 30 FPS scene (every 2nd VBlank repeats the image)
+from a 60 FPS one. Idempotent; stops if an anchor moved (Constitution art. VI).
 
     python patch_d3d12_present.py <psxrecomp dir>
 """
@@ -18,6 +20,15 @@ EDITS = [
      "    if (psx_present_override && psx_present_override(s_win)) {  /* [KONGO] T050 */\n"
      "        psx_video_telemetry_present(1);\n"
      "        return;\n"
+     "    }\n"),
+    ("runtime/src/gpu.c",
+     "static void gp1_display_area_start(uint32_t val) {\n",
+     "/* [KONGO] T050: display flips (new display address) = new game frames, for kongo_d3d12.cpp's frame generation */\n"
+     "volatile uint32_t g_kongo_display_flips = 0;\n\n"
+     "static void gp1_display_area_start(uint32_t val) {\n"
+     "    {\n"
+     "        static uint32_t last = 0xFFFFFFFFu;\n"
+     "        if ((val & 0x7FFFFu) != last) { last = val & 0x7FFFFu; g_kongo_display_flips++; }\n"
      "    }\n"),
 ]
 

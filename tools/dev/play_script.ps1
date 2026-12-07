@@ -34,7 +34,7 @@ public static class W {
 $scan = @{ ENTER = @(0x1C, $false); X = @(0x2D, $false); S = @(0x1F, $false); Z = @(0x2C, $false); A = @(0x1E, $false)
            UP = @(0x48, $true); DOWN = @(0x50, $true); LEFT = @(0x4B, $true); RIGHT = @(0x4D, $true); RSHIFT = @(0x36, $false)
            Q = @(0x10, $false); W = @(0x11, $false); E = @(0x12, $false); R = @(0x13, $false); SPACE = @(0x39, $false)
-           F5 = @(0x3F, $false) }
+           F5 = @(0x3F, $false); ALT = @(0x38, $false) }
 $p = Start-Process -FilePath $Exe -ArgumentList (@('--no-launcher', '--disc', "`"$root\disc\smt1_en.cue`"") + $GameArgs) -WorkingDirectory (Split-Path -Parent $Exe) -PassThru
 $shot = 0; $burst = 0
 function Get-Rect {

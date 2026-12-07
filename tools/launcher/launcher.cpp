@@ -35,8 +35,14 @@ static const char *const k_tr[][3] = {
     {"DLSS (NVIDIA RTX)", "DLSS (NVIDIA RTX)", "DLSS (NVIDIA RTX)"},
     {"Desligado", "Off", "Desactivado"},
     {"DLAA (resolução nativa, melhor imagem)", "DLAA (native resolution, best image)", "DLAA (resolución nativa, mejor imagen)"},
-    {"Qualidade", "Quality", "Calidad"},
-    {"Preset K forçado em todos os modos.", "Preset K forced in every mode.", "Preset K forzado en todos los modos."},
+    {"Preset K forçado.", "Preset K forced.", "Preset K forzado."},
+    {"API gráfica", "Graphics API", "API gráfica"},
+    {"DirectX 12 (necessário para DLSS)", "DirectX 12 (needed for DLSS)", "DirectX 12 (necesario para DLSS)"},
+    {"DLSS Frame Generation 2x", "DLSS Frame Generation 2x", "DLSS Frame Generation 2x"},
+    {"Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela.",
+     "Generates an extra frame between two of the game's: 30 FPS become 60 on screen.",
+     "Genera un fotograma extra entre dos del juego: 30 FPS pasan a 60 en pantalla."},
+    {"DLSS e Frame Generation precisam do DirectX 12.", "DLSS and Frame Generation need DirectX 12.", "DLSS y Frame Generation necesitan DirectX 12."},
     {"DLSS indisponível: precisa de uma placa NVIDIA RTX.", "DLSS unavailable: needs an NVIDIA RTX card.", "DLSS no disponible: necesita una tarjeta NVIDIA RTX."},
     {"DLSS: placa RTX encontrada, mas os arquivos do DLSS ainda não foram instalados (aba Instalação).",
      "DLSS: RTX card found, but the DLSS files are not installed yet (Install tab).",
@@ -128,13 +134,15 @@ static const int k_nres = 11;
 static const char *const k_res_ui[] = {"", "1x - 320x240 (PS1)", "2x - 640x480", "3x - 960x720", "4x - 1280x960",
                                        "6x - 1920x1440", "8x - 2560x1920", "720p", "1080p", "1440p", "4K (2160p)"};
 static const char *const k_wins[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"};
-static const char *const k_dlss_ini[] = {"off", "dlaa", "quality"};
+static const char *const k_dlss_ini[] = {"off", "dlaa"};  // DLAA only (user 2026-12-07)
+static const char *const k_api_ini[] = {"opengl", "d3d12"};
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
 static const char *const k_icon_ini[] = {"auto", "xbox", "ps4", "ps5", "switch", "keyboard"};
 static const char *const k_icon_ui[] = {"", "Xbox", "PlayStation 4", "PlayStation 5", "Nintendo Switch", "Teclado"};
 
 struct Cfg {
     int lang = 0, res = 0, win = 2, fullscreen = 1, fps60 = 1, vsync = 1, dlss = 0, tex4k = 1, texfilter = 1, pgxp = 1;
+    int api = 1, fg = 1;  // T050: DirectX 12 presentation, DLSS Frame Generation 2x
     int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
     std::string disc;
 };
@@ -164,7 +172,10 @@ static void load() {
         pick("launcher_lang", g.lang, langs, 3);
         pick("internal_resolution", g.res, k_res_ini, k_nres);
         pick("window", g.win, k_wins, 5);
-        pick("dlss", g.dlss, k_dlss_ini, 3);
+        pick("dlss", g.dlss, k_dlss_ini, 2);
+        if (!strcmp(k, "dlss") && !strcmp(v, "quality")) g.dlss = 1;  // old setting: upscaling modes are gone
+        pick("present_api", g.api, k_api_ini, 2);
+        num("frame_generation", g.fg);
         pick("texture_filtering", g.texfilter, k_tex_ini, 3);
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
@@ -181,6 +192,7 @@ static bool save() {
     fprintf(f, "# Kongo launcher settings (written by Kongo.exe)\n");
     fprintf(f, "launcher_lang=%s\ninternal_resolution=%s\nwindow=%s\nfullscreen=%d\nfps60=%d\nvsync=%d\ndlss=%s\n",
             langs[g.lang], k_res_ini[g.res], k_wins[g.win], g.fullscreen, g.fps60, g.vsync, k_dlss_ini[g.dlss]);
+    fprintf(f, "present_api=%s\nframe_generation=%d\n", k_api_ini[g.api], g.fg);
     fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\ndisc=%s\n",
             g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz, g.disc.c_str());
     fclose(f);
@@ -233,7 +245,10 @@ static std::string game_exe() {  // the recompiled program (port\Kongo\build-rel
     FindClose(h);
     return best;
 }
-static bool have_dlss_files() { return exists(path("build\\game\\nvngx_dlss.dll")); }
+static bool have_dlss_files() {  // next to the game exe, where kongo_d3d12.cpp loads Streamline from (T050)
+    const std::string d = path("port\\Kongo\\build-release\\");
+    return exists(d + "sl.interposer.dll") && exists(d + "nvngx_dlss.dll") && exists(d + "nvngx_dlssg.dll");
+}
 static bool have_tex4k() { return exists(path("textures\\SLPS-03170\\replacements")); }
 
 struct Check { const char *what; bool ok; const char *missing; };
@@ -412,7 +427,11 @@ static bool launch() {
     if (exe.empty() || !save() || !write_runtime_settings(exe)) { g_status = T("Não foi possível abrir o jogo."); return false; }
     // Settings the runtime does not read from settings.toml yet travel as environment (Kongo runtime hooks, T020-T050)
     SetEnvironmentVariableA("KONGO_FPS", g.fps60 ? "60" : "30");
-    SetEnvironmentVariableA("KONGO_DLSS", g_rtx && have_dlss_files() ? k_dlss_ini[g.dlss] : "off");
+    const bool rtx = g_rtx && have_dlss_files() && g.api == 1;
+    SetEnvironmentVariableA("KONGO_PRESENT", k_api_ini[g.api]);
+    SetEnvironmentVariableA("KONGO_VSYNC", g.vsync ? "1" : "0");
+    SetEnvironmentVariableA("KONGO_DLSS", rtx ? k_dlss_ini[g.dlss] : "off");
+    SetEnvironmentVariableA("KONGO_FG", rtx && g.fg ? "2" : "off");
     SetEnvironmentVariableA("KONGO_DLSS_PRESET", "K");
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
@@ -454,13 +473,19 @@ static void tab_graphics() {
     static const char *const fps[] = {"30 FPS (original)", "60 FPS (quadros intermediários gerados)"};
     combo("Taxa de quadros", &g.fps60, fps, 2);
     ImGui::Separator();
-    ImGui::BeginDisabled(!g_rtx || !have_dlss_files());
-    static const char *const dl[] = {"Desligado", "DLAA (resolução nativa, melhor imagem)", "Qualidade"};
-    combo("DLSS (NVIDIA RTX)", &g.dlss, dl, 3);
+    static const char *const api[] = {"OpenGL", "DirectX 12 (necessário para DLSS)"};
+    combo("API gráfica", &g.api, api, 2);
+    ImGui::BeginDisabled(!g_rtx || !have_dlss_files() || g.api != 1);
+    static const char *const dl[] = {"Desligado", "DLAA (resolução nativa, melhor imagem)"};
+    combo("DLSS (NVIDIA RTX)", &g.dlss, dl, 2);
+    bool fg = g.fg;
+    ImGui::Checkbox(T("DLSS Frame Generation 2x"), &fg);
+    g.fg = fg;
     ImGui::EndDisabled();
     if (!g_rtx) ImGui::TextDisabled("%s", T("DLSS indisponível: precisa de uma placa NVIDIA RTX."));
     else if (!have_dlss_files()) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", T("DLSS: placa RTX encontrada, mas os arquivos do DLSS ainda não foram instalados (aba Instalação)."));
-    else ImGui::TextDisabled("%s", T("Preset K forçado em todos os modos."));
+    else if (g.api != 1) ImGui::TextDisabled("%s", T("DLSS e Frame Generation precisam do DirectX 12."));
+    else ImGui::TextDisabled("%s %s", T("Preset K forçado."), T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));
     ImGui::Separator();
     ImGui::BeginDisabled(!have_tex4k());
     ImGui::Checkbox(T("Texturas em 4K (upscaling por IA)"), &t4);

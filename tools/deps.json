@@ -25,6 +25,6 @@
     { "name": "NVIDIA Streamline SDK (DLSS)", "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
       "sha256": null, "unzip": "third_party/streamline", "license": "NVIDIA RTX SDKs license",
       "required": false, "when": "rtx", "local": "C:\\DLSS",
-      "copy": { "from": "bin/x64", "to": "build/game", "files": ["sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "nvngx_dlss.dll"] } }
+      "copy": { "from": "bin/x64", "to": "port/Kongo/build-release", "files": ["sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll"] } }
   ]
 }
