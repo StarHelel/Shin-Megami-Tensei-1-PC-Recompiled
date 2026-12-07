@@ -1,7 +1,7 @@
 # Dev test: start the recompiled game, play a scripted key sequence, take window captures and frame bursts, then
 # close the game (user rule: always close the game after testing). Bursts are checked by shake_detect.py.
 #   powershell -ExecutionPolicy Bypass -File tools\dev\play_script.ps1 -Script "w40 kENTER w5 s b12 kX*3 w2 s"
-# Steps: wN = wait N seconds (decimals ok) · kKEY[*n] = tap a key (n times) · hKEY:ms = hold a key · s = window shot
+# Steps: wN = wait N seconds (decimals ok) · kKEY[*n] = tap a key (n times) · hKEY:ms = hold a key · dKEY / uKEY = key down / up · s = window shot
 #        cNAME = copy the RAM dump (needs KONGO_RAM_DUMP) to <out>\NAME.bin
 #        bN = burst of N consecutive captures (shake detector) · Keys: ENTER X S Z A UP DOWN LEFT RIGHT RSHIFT Q W E R
 param([Parameter(Mandatory = $true)][string]$Script, [string]$Out = 'build\shots', [string]$Exe = '', [string[]]$GameArgs = @())
@@ -76,6 +76,12 @@ try {
                 $k = $scan[$Matches[1].ToUpper()]
                 Focus
                 [W]::Key($k[0], $k[1], $false); Start-Sleep -Milliseconds ([int]$Matches[2]); [W]::Key($k[0], $k[1], $true)
+            }
+            '^([du])(\w+)$' {  # dKEY = press and keep down, uKEY = release (bursts while walking)
+                $k = $scan[$Matches[2].ToUpper()]
+                if (-not $k) { throw "unknown key $($Matches[2])" }
+                Focus
+                [W]::Key($k[0], $k[1], $Matches[1] -eq 'u')
             }
             '^s$' { $shot++; Focus; Start-Sleep -Milliseconds 200; Save-Shot ("shot_{0:D2}" -f $shot); Write-Output "shot $shot" }
             '^b(\d+)$' {

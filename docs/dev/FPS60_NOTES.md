@@ -96,6 +96,25 @@ anima), MAGIC `8011F720`, ITEM `8011D8E8`, EQUIP `8004340C`/`8011B9AC`/`8011CF54
 - **Fora da lista ainda** (ficam no original): as subtelas (alvo de item, escolha de equipamento, listas de demônios
   com o grupo cheio etc.), diálogos/eventos, batalha, cidade.
 
+## Mapa da cidade (investigado, 2026-12-07)
+
+Savestate `build/states/citymap.pst` (Kichijoji, rua vertical; carregar copiando para o slot 11 — só há 12 slots,
+0..11 — e devolver `recover.pst` depois). Tarefas ativas: `80015714` (mapa), `80044494`, `800228D8` (lua),
+`80023950`, `80023488`, `800246B0`, `80024040`, raiz. Não há a tarefa de campo `0x80028714`: o portão atual não liga.
+
+- Estrutura `S = *($gp+0x754) + 0x84DC` (`*($gp+0x754)` = `0x80172FA0` no savestate): `+0/+2` casa x/y,
+  `+6/+8` deslocamento por passo (direção × velocidade; `0x8009E80C` tabela de direções), `+0xA` contador do passo
+  (−1 parado), `+0x11` velocidade (1 andando, 2 correndo).
+- `0x80016204` começa o passo (contador 7, ou 3 correndo); `0x80016618` é o passo: contador −1; ao chegar a 0 fecha a
+  casa (contagem de passos `*($gp+0x754)+0x2C` para a lua, encontro aleatório `0x8004F28C`/`0x8004C06C`, coordenadas).
+  8 passos por casa a 30.
+- Desenho `0x80015BFC`: deslocamento da rolagem = `+6/+8 × (cheio − contador)`, cheio = 8 (4 correndo), em
+  unidades inteiras (±1 por passo andando): **não existe meia unidade** para um quadro intermediário. Rolagem lisa a
+  60 exigiria mudar a conta do desenho (gancho em `0x80016AF0`, chamado logo após, mexendo no quadro da pilha do
+  chamador `sp+0x20/0x22/0x28/0x2A`) e só funciona se a unidade valer 2 px — não verificado.
+- Converter só a velocidade (passo e início só na volta principal) é simples, mas a rolagem continuaria mudando
+  30×/s: sem ganho visual. Decisão pendente com o usuário.
+
 ## Ferramentas
 
 - `KONGO_RAM_DUMP=<arquivo>` / `KONGO_RAM_SEQ=<dir>;<primeira volta>;<quantas>` /

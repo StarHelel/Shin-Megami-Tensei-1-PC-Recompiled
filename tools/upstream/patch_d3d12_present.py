@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""[KONGO] T050: give the OpenGL renderer's one window swap (gl_window_swap) an override, so Kongo can present the
+finished frame through DirectX 12 (port/Kongo/src/kongo_d3d12.cpp: DLAA + DLSS Frame Generation via Streamline).
+psx_present_override stays NULL unless KONGO_PRESENT=d3d12; when it returns 0 (D3D12 unavailable) the GL swap runs
+as before. Idempotent; stops if an anchor moved (Constitution art. VI).
+
+    python patch_d3d12_present.py <psxrecomp dir>
+"""
+import pathlib
+import sys
+
+EDITS = [
+    ("runtime/src/gpu_gl_renderer.c",
+     "static void gl_window_swap(void) {\n    const Uint64 swap_t0 = SDL_GetPerformanceCounter();\n",
+     "/* [KONGO] T050: set by the title (kongo_d3d12.cpp) to present through DirectX 12; returns 0 to fall back. */\n"
+     "int (*psx_present_override)(void *sdl_window) = 0;\n\n"
+     "static void gl_window_swap(void) {\n    const Uint64 swap_t0 = SDL_GetPerformanceCounter();\n"
+     "    if (psx_present_override && psx_present_override(s_win)) {  /* [KONGO] T050 */\n"
+     "        psx_video_telemetry_present(1);\n"
+     "        return;\n"
+     "    }\n"),
+]
+
+
+def main(argv):
+    root = pathlib.Path(argv[1])
+    plan = []
+    for rel, old, new in EDITS:
+        f = root / rel
+        with f.open(encoding="utf-8", newline="") as fh:  # keep the file's own line endings
+            s = fh.read()
+        if new.replace("\n", "\r\n") in s or new in s:
+            continue
+        crlf = "\r\n" in s
+        o, n = (old.replace("\n", "\r\n"), new.replace("\n", "\r\n")) if crlf else (old, new)
+        if s.count(o) != 1:
+            print(f"patch_d3d12_present: anchor not found in {rel} (PSXRecomp changed?)", file=sys.stderr)
+            return 1
+        plan.append((f, s.replace(o, n)))
+    for f, s in plan:
+        f.write_text(s, encoding="utf-8", newline="")
+    print("patch_d3d12_present: " + ("applied" if plan else "already applied"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

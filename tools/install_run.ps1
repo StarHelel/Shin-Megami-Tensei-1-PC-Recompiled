@@ -79,6 +79,7 @@ Add-ToolchainPath
 # Kongo's marked fixes to PSXRecomp (docs/UPSTREAM.md): idempotent, they stop the install if an anchor moved
 Run $python @('-I', "$root\tools\upstream\patch_test_registration.py", "$root\third_party\psxrecomp")
 Run $python @('-I', "$root\tools\upstream\patch_hd_texture_budget.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_d3d12_present.py", "$root\third_party\psxrecomp")
 # fmt 9.1 (bundled by PSXRecomp) rejects its own format strings as consteval under clang 22: [KONGO] T011
 $env:CXXFLAGS = '-DFMT_CONSTEVAL='
 

@@ -56,10 +56,27 @@ psxrecomp_add_game_runtime(psx-runtime
     # it fails instead of building a setup host.
     GEN_MARKER "generated/SLPS_031.70_dispatch.c"
     GEN_FULL_GLOB "generated/SLPS_031.70_full_*.c"
-    # [KONGO] title code: 60 FPS hooks (T021)
+    # [KONGO] title code: 60 FPS hooks (T021); DirectX 12 presentation with DLAA + DLSS Frame Generation (T050)
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_fps.c"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_d3d12.cpp"
     # CODEGEN_SETUP_SOURCES -- add with recomp-ui / wizard later
 )
+
+# [KONGO] T050: Streamline SDK headers (the DLLs are loaded at run time from the exe's folder; the installer copies
+# them from the SDK's bin/x64). D3D12 / DXGI / OpenGL import libraries come with the toolchain.
+set(KONGO_STREAMLINE_DIR "C:/DLSS" CACHE PATH "NVIDIA Streamline SDK (include/sl.h)")
+target_include_directories(psx-runtime PRIVATE "${KONGO_STREAMLINE_DIR}/include")
+target_link_libraries(psx-runtime PRIVATE d3d12 dxgi opengl32)
+set(_KONGO_SL_DLLS sl.interposer.dll sl.common.dll sl.dlss.dll sl.dlss_g.dll sl.reflex.dll sl.pcl.dll
+    nvngx_dlss.dll nvngx_dlssg.dll)
+foreach(_dll IN LISTS _KONGO_SL_DLLS)
+    if(EXISTS "${KONGO_STREAMLINE_DIR}/bin/x64/${_dll}")
+        add_custom_command(TARGET psx-runtime POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${KONGO_STREAMLINE_DIR}/bin/x64/${_dll}"
+                "$<TARGET_FILE_DIR:psx-runtime>/${_dll}"
+            VERBATIM)
+    endif()
+endforeach()
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy
 # files that exist — never fail POST_BUILD when game_options.toml is absent.
