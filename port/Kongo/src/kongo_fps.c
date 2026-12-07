@@ -53,6 +53,7 @@ static uint32_t g_state = 0;  /* guest address of Kongo's state block (Expansion
  * per-step quantities of that scene are halved by the hooks below; elsewhere in-between passes skip the step. */
 #define SMT1_TASK_POOL_HEAD 0x800B73C0u  /* $gp + 0x764: pointer to the task list head pointer */
 #define SMT1_FIELD_TASK     0x80028714u  /* 3D field view task (first-person dungeon/town view) */
+#define SMT1_FIELD_PAUSED   0x80028904u  /* the same task while a menu / the automap is open over the field */
 #define SMT1_FIELD_PTR      0x800B7404u  /* $gp + 0x7A8: field struct B */
 #define SMT1_MOTION_STEP    0x8003102Cu  /* one step of the field motion state machine (walk, turn, waits) */
 /* field struct offsets */
@@ -61,17 +62,51 @@ static uint32_t g_state = 0;  /* guest address of Kongo's state block (Expansion
 #define F_MODE6   0x5BA6u  /* h: sub-state; 3, 4 and 6 are timed (counters advance per step) */
 #define F_FLAGS   0x5BB4u  /* b: bit 0 = scripted path mode */
 #define F_PAUSE   0x5BC0u  /* h: settle counter after a walk/turn (counts steps 1..5) */
+/* 3D view HUD animations that count game steps (found with tools/dev/ram_speed.py) */
+#define SMT1_PAD_STATE       0x800B97F8u  /* 2 ports x 12 bytes: +0 held last step, +2 held, +4 pressed with key
+                                            repeat, +6 newly pressed, +8 repeat counter (b), +9 repeat delay (b) */
+#define SMT1_AUTOMAP_TASK    0x8003BCA0u  /* automap player marker: blinks every 10 steps (counter below) */
+#define SMT1_MAP_BLOCK_PTR   0x800B743Cu  /* $gp + 0x7E0 -> map block; +0x161E h: marker blink counter */
+#define SMT1_MAP_MARKER      0x800B7438u  /* $gp + 0x7DC b: marker sprite (0x22 = hidden phase) */
+#define SMT1_ANIM8X8        0x80022AD8u  /* (a0, a1) byte pair: a1++ each call, wraps at 8 into a0++; returns *a0
+                                            (HUD moon frame, task 800228D8) */
+#define SMT1_HUD_SPIN       0x80023C58u  /* draws a spinning HUD part; arg 5 (stack +0x10) -> angle h, minus a
+                                            per-step amount, wraps to 0x1000 below 0 (tasks 80023AB8 and 8002398x) */
 
-static int task_list_has(uint32_t fn) {
+/* Task callbacks of the scenes converted and measured so far (docs/dev/FPS60_NOTES.md): the 3D field view (standing,
+ * turning, walking), the command bar, the COMP submenu and the automap. A pass is converted only while the field task
+ * exists and every running task is in this list: any other task (dialog, event, battle, other menus) keeps the
+ * original behaviour until it has been measured and added. */
+static const uint32_t k_converted_tasks[] = {
+    /* 3D field view */
+    0x800142A4u, 0x800143DCu, 0x80028714u, 0x800389C4u, 0x80038F64u, 0x80039698u, 0x800687FCu, 0x80037C04u,
+    0x8004461Cu, 0x80025504u, 0x800228D8u, 0x80022C98u, 0x80022F6Cu, 0x80023AB8u, 0x800232C8u, 0x800246B0u,
+    0x8001FA28u, 0x80024040u,
+    /* command bar over the field */
+    0x80028904u, 0x80117F44u, 0x8011847Cu, 0x8006AC74u, 0x80044D7Cu,
+    /* COMP submenu */
+    0x801185E4u, 0x80066A2Cu, 0x80067E0Cu, 0x80068CA0u, 0x8001E7CCu,
+    /* automap */
+    0x8003DE14u, 0x80028350u, 0x8003CAC0u, 0x8003B304u, 0x8003BCA0u, 0x8003C810u, 0x8003B78Cu,
+};
+
+static int scene_converted(void) {
+    int field = 0;
     uint32_t t = psx_read_word(psx_read_word(SMT1_TASK_POOL_HEAD));
     for (int n = 0; n < 130 && t; n++) {
         const uint32_t next = psx_read_word(t + 0x14);
         if (next == 0xFFFFFFFFu) break;
         const uint32_t cb = psx_read_word(t + 0x20) == 1 ? psx_read_word(t + 0x08) : psx_read_word(t);
-        if (cb == fn && psx_read_word(t + 0x28) != 2) return 1;
+        const int dying = psx_read_word(t + 0x28) == 2;
         t = next;
+        if (!cb || dying) continue;  /* sleeping, or waiting for the reaper */
+        if (cb == SMT1_FIELD_TASK || cb == SMT1_FIELD_PAUSED) field = 1;
+        int known = 0;
+        for (size_t k = 0; k < sizeof k_converted_tasks / sizeof k_converted_tasks[0]; k++)
+            if (k_converted_tasks[k] == cb) { known = 1; break; }
+        if (!known) return 0;
     }
-    return 0;
+    return field;
 }
 
 static int kongo_fps60(void) {
@@ -143,6 +178,37 @@ static void dev_ram_dump(void) {
     }
 }
 
+/* Dev (T022): KONGO_FPS60_SCENE=all treats every scene as converted, to measure unconverted scenes at 60 with
+ * tools/dev/ram_speed.py. Never set by the launcher. */
+static int dev_all_scenes(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("KONGO_FPS60_SCENE"); v = (e && !strcmp(e, "all")) ? 1 : 0; }
+    return v;
+}
+
+/* Key repeat counts game steps. On the in-between pass of a converted scene the pad is read (new presses count at
+ * once) but a key that stays held neither advances the repeat counter nor fires a repeat: repeats keep the original
+ * timing. Called from the loop hook with the pad call's arguments; runs the original itself. */
+static int smt1_pad_in_between(CPUState *cpu) {
+    uint8_t cnt[2], dly[2];
+    uint16_t prev[2];
+    for (int p = 0; p < 2; p++) {
+        const uint32_t a = SMT1_PAD_STATE + 12u * (uint32_t)p;
+        prev[p] = psx_read_half(a);
+        cnt[p] = psx_read_byte(a + 8);
+        dly[p] = psx_read_byte(a + 9);
+    }
+    func_override_call_original(cpu);
+    for (int p = 0; p < 2; p++) {
+        const uint32_t a = SMT1_PAD_STATE + 12u * (uint32_t)p;
+        if (!(psx_read_half(a + 2) & prev[p])) continue;  /* not the "still held" path */
+        psx_write_byte(a + 8, cnt[p]);
+        psx_write_byte(a + 9, dly[p]);
+        psx_write_half(a + 4, 0);
+    }
+    return 1;
+}
+
 /* One hook for all loop calls: which call it is comes from the return address. Returning 1 skips the call. */
 static int smt1_loop_call(CPUState *cpu) {
     const uint32_t ra = cpu->gpr[31];
@@ -154,10 +220,11 @@ static int smt1_loop_call(CPUState *cpu) {
         if (i == 0) {  /* first call of the pass: a new pass begins; the scene is fixed for the whole pass */
             parity ^= 1u;
             psx_write_word(g_state + ST_PARITY, parity);
-            psx_write_word(g_state + ST_SCENE, task_list_has(SMT1_FIELD_TASK) ? 1u : 0u);
+            psx_write_word(g_state + ST_SCENE, (dev_all_scenes() || scene_converted()) ? 1u : 0u);
         }
-        if (psx_read_word(g_state + ST_SCENE)) return 0;  /* converted scene: every pass is a full step */
-        return parity ? 1 : 0;
+        if (!psx_read_word(g_state + ST_SCENE)) return parity ? 1 : 0;
+        if (i == 0 && parity) return smt1_pad_in_between(cpu);
+        return 0;  /* converted scene: every pass is a full step */
     }
     return 0;  /* called from elsewhere: untouched */
 }
@@ -184,9 +251,58 @@ static int smt1_motion_step(CPUState *cpu) {
     return 1;
 }
 
+static int in_converted_pass(int *in_between) {
+    if (!kongo_fps60() || !psx_read_word(g_state + ST_SCENE)) return 0;
+    *in_between = (int)psx_read_word(g_state + ST_PARITY);
+    return 1;
+}
+
+/* Step-counted animation (the HUD moon's frame): advances on the main pass only, so it keeps the original speed. The
+ * function returns the current frame (*a0), which the caller uses to pick the sprite: a skipped call still returns it. */
+static int smt1_anim8x8(CPUState *cpu) {
+    int in_between;
+    if (!in_converted_pass(&in_between) || !in_between) return 0;
+    cpu->gpr[2] = psx_read_byte(cpu->gpr[4]);
+    return 1;
+}
+
+/* Spinning HUD part: drawn every pass, turned half of the original per-step amount on each pass. */
+static int smt1_hud_spin(CPUState *cpu) {
+    int in_between;
+    if (!in_converted_pass(&in_between)) return 0;
+    const uint32_t ang = psx_read_word(cpu->gpr[29] + 0x10);
+    const int32_t before = (int16_t)psx_read_half(ang);
+    func_override_call_original(cpu);
+    const int32_t after = (int16_t)psx_read_half(ang);
+    if (after <= before) {  /* no wrap: redo the turn with half the amount (the wrap to 0x1000 stays the game's) */
+        const int32_t d = before - after;
+        int32_t v = before - (in_between ? d / 2 : d - d / 2);
+        if (v < 0) v = 0x1000;
+        psx_write_half(ang, (uint16_t)v);
+    }
+    return 1;
+}
+
+/* Automap: the task runs (and draws) every pass; on the in-between pass the blink counter and the marker sprite are
+ * put back, so the marker keeps blinking every 10 original steps. */
+static int smt1_automap_task(CPUState *cpu) {
+    int in_between;
+    if (!in_converted_pass(&in_between) || !in_between) return 0;
+    const uint32_t blk = psx_read_word(SMT1_MAP_BLOCK_PTR);
+    const uint16_t cnt = psx_read_half(blk + 0x161Eu);
+    const uint8_t marker = psx_read_byte(SMT1_MAP_MARKER);
+    func_override_call_original(cpu);
+    if (psx_read_word(SMT1_MAP_BLOCK_PTR) == blk) psx_write_half(blk + 0x161Eu, cnt);
+    psx_write_byte(SMT1_MAP_MARKER, marker);
+    return 1;
+}
+
 __attribute__((constructor)) static void kongo_fps_register(void) {
     func_override_add("kongo.fps60.main_vsync", SMT1_VSYNC, smt1_vsync, 0);
     for (int i = 0; i < N_LOOP; i++)
         func_override_add(k_loop[i].id, k_loop[i].func, smt1_loop_call, 0);
     func_override_add("kongo.fps60.motion_step", SMT1_MOTION_STEP, smt1_motion_step, FO_CREDIT_SELF);
+    func_override_add("kongo.fps60.anim8x8", SMT1_ANIM8X8, smt1_anim8x8, 0);
+    func_override_add("kongo.fps60.automap", SMT1_AUTOMAP_TASK, smt1_automap_task, FO_CREDIT_SELF);
+    func_override_add("kongo.fps60.hud_spin", SMT1_HUD_SPIN, smt1_hud_spin, FO_CREDIT_SELF);
 }

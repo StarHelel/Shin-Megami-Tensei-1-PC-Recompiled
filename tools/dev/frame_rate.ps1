@@ -1,8 +1,9 @@
 # Dev test: measure the game's own frame rate (distinct images per second) from fast captures of a small window region.
 # Starts the recompiled game, optionally taps keys first, samples the region for -Seconds, prints the rate, closes the game.
 #   powershell -ExecutionPolicy Bypass -File tools\dev\frame_rate.ps1 -Before "w30 kENTER w6" -Seconds 4
-# Steps: wN wait · kKEY tap · dKEY hold during the measurement. Region (-X -Y -W -H) is in client-area pixels; it must contain something that moves every game frame.
-param([string]$Before = 'w30', [string]$Env = '', [double]$Seconds = 4, [int]$X = 0, [int]$Y = 0, [int]$W = 0, [int]$H = 0, [string]$Exe = '')
+# -Trace <file.csv> writes "ms,mean brightness" per sample (compare animation periods between 30 and 60).
+# Steps: wN wait · kKEY[*n] tap (n times) · dKEY hold during the measurement. Region (-X -Y -W -H) is in client-area pixels; it must contain something that moves every game frame.
+param([string]$Before = 'w30', [string]$Env = '', [double]$Seconds = 4, [int]$X = 0, [int]$Y = 0, [int]$W = 0, [int]$H = 0, [string]$Exe = '', [string]$Trace = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $Exe) { $Exe = "$root\port\Kongo\build-release\Kongo.exe" }
@@ -25,7 +26,8 @@ public static class FR {
     SendInput(1, i, Marshal.SizeOf(typeof(IN)));
   }
   // Sample the screen rectangle as fast as possible; return "samples changes intervals_ms(csv)".
-  public static string Sample(int x, int y, int w, int h, double seconds) {
+  public static string Sample(int x, int y, int w, int h, double seconds, string trace) {
+    var tr = string.IsNullOrEmpty(trace) ? null : new System.IO.StreamWriter(trace);
     var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb); var g = Graphics.FromImage(bmp);
     var sw = Stopwatch.StartNew(); long prev = 0; double lastChange = -1; int samples = 0, changes = 0;
     var gaps = new List<string>(); var buf = new byte[w * h * 4];
@@ -35,10 +37,11 @@ public static class FR {
       Marshal.Copy(d.Scan0, buf, 0, buf.Length); bmp.UnlockBits(d);
       long hsh = 1469598103934665603; for (int i = 0; i < buf.Length; i += 4) hsh = (hsh ^ (buf[i] | buf[i+1] << 8 | buf[i+2] << 16)) * 1099511628211;
       double t = sw.Elapsed.TotalMilliseconds;
+      if (tr != null) { long sum = 0; for (int i = 0; i < buf.Length; i += 4) sum += buf[i] + buf[i+1] + buf[i+2]; tr.WriteLine(((int)t) + "," + (sum / (double)(w * h * 3)).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)); }
       if (samples > 1 && hsh != prev) { changes++; if (lastChange >= 0) gaps.Add(((int)(t - lastChange)).ToString()); lastChange = t; }
       prev = hsh;
     }
-    g.Dispose(); bmp.Dispose();
+    g.Dispose(); bmp.Dispose(); if (tr != null) tr.Dispose();
     return samples + " " + changes + " " + string.Join(",", gaps);
   }
 }
@@ -53,9 +56,13 @@ try {
     foreach ($st in ($Before -split '\s+' | Where-Object { $_ })) {
         switch -regex ($st) {
             '^w([\d.]+)$' { Start-Sleep -Milliseconds ([int]([double]$Matches[1] * 1000)) }
-            '^k(\w+)$' {
+            '^k(\w+)(\*(\d+))?$' {  # tap a key (n times with *n, like play_script.ps1)
                 $p.Refresh(); [FR]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-                $k = $scan[$Matches[1].ToUpper()]; [FR]::Key($k[0], $k[1], $false); Start-Sleep -Milliseconds 120; [FR]::Key($k[0], $k[1], $true)
+                $k = $scan[$Matches[1].ToUpper()]; $n = if ($Matches[3]) { [int]$Matches[3] } else { 1 }
+                for ($i = 0; $i -lt $n; $i++) {
+                    [FR]::Key($k[0], $k[1], $false); Start-Sleep -Milliseconds 120; [FR]::Key($k[0], $k[1], $true)
+                    if ($i + 1 -lt $n) { Start-Sleep -Milliseconds 250 }
+                }
             }
             '^d(\w+)$' {  # press and keep held through the measurement (released at the end)
                 $p.Refresh(); [FR]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
@@ -69,7 +76,7 @@ try {
     $c = New-Object FR+R; [FR]::GetClientRect($hwnd, [ref]$c) | Out-Null
     $o = New-Object FR+R; [FR]::ClientToScreen($hwnd, [ref]$o) | Out-Null
     if ($W -le 0) { $W = $c.Ri; $H = $c.B }
-    $r = ([FR]::Sample($o.L + $X, $o.T + $Y, $W, $H, $Seconds)) -split ' '
+    $r = ([FR]::Sample($o.L + $X, $o.T + $Y, $W, $H, $Seconds, $Trace)) -split ' '
     $gaps = if ($r.Count -gt 2 -and $r[2]) { $r[2] -split ',' | ForEach-Object { [int]$_ } } else { @() }
     $rate = [double]$r[1] / $Seconds
     $span = ($gaps | Measure-Object -Sum).Sum

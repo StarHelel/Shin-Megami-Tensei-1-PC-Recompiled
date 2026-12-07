@@ -44,6 +44,7 @@ def main(argv):
         if m:
             groups.setdefault(int(m.group(1)), []).append((int(m.group(2)), f))
     total = 0
+    worst = ([], None)
     for b in sorted(groups):
         frames = [grey(f) for _, f in sorted(groups[b])]
         # drop exact duplicates (the capture ran faster than the game presented)
@@ -54,19 +55,37 @@ def main(argv):
         shaking = 0
         for i in range(len(uniq) - 2):
             a, m_, c = uniq[i], uniq[i + 1], uniq[i + 2]
-            for ry in range(GRID):
-                hit = False
-                for rx in range(GRID):
-                    if region_diff(a, m_, rx, ry) > DIFF and region_diff(m_, c, rx, ry) > DIFF and region_diff(a, c, rx, ry) < DIFF / 3:
-                        hit = True
-                        break
-                if hit:
-                    shaking += 1
-                    break
+            cells = [(rx, ry) for ry in range(GRID) for rx in range(GRID)
+                     if region_diff(a, m_, rx, ry) > DIFF and region_diff(m_, c, rx, ry) > DIFF
+                     and region_diff(a, c, rx, ry) < DIFF / 3]
+            if cells:
+                shaking += 1
+                if len(cells) > len(worst[0]):
+                    worst = (cells, m_)
         print(f"burst {b}: {len(frames)} captures, {len(uniq)} distinct, {shaking} shaking")
         total += shaking
     print(f"SHAKE: {total} shaking frames")
+    if worst[1] is not None:
+        write_report(os.path.join(folder, "shake_report.png"), worst[1], worst[0])
+        cw, ch = W // GRID, H // GRID
+        print("worst frame regions (x0,y0 of %dx%d cells in the %dx%d frame): %s" % (
+            cw, ch, W, H, " ".join(f"{rx * cw},{ry * ch}" for rx, ry in worst[0])))
     return 0
+
+
+def write_report(path, frame, cells):
+    """Grey frame with the shaking cells outlined in white, encoded by ffmpeg."""
+    img = bytearray(frame)
+    cw, ch = W // GRID, H // GRID
+    for rx, ry in cells:
+        for x in range(rx * cw, (rx + 1) * cw):
+            img[ry * ch * W + x] = 255
+            img[((ry + 1) * ch - 1) * W + x] = 255
+        for y in range(ry * ch, (ry + 1) * ch):
+            img[y * W + rx * cw] = 255
+            img[y * W + (rx + 1) * cw - 1] = 255
+    subprocess.run([FFMPEG, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{W}x{H}",
+                    "-i", "-", "-vf", "scale=640:480:flags=neighbor", path], input=bytes(img), check=True)
 
 
 if __name__ == "__main__":

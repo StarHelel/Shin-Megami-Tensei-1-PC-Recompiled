@@ -61,12 +61,40 @@ espera `B+0x5BB0` (contagem regressiva) · modo de trajeto (`B+0x5BB4` bit 0, `0
 - **Lua do HUD e outras animações paradas:** os contadores (`0x8010D60A`, `0x80110E94`) andam na interrupção de VBlank
   (60/s nos dois modos), não no passo: já ficam certos a 60 (53 imagens novas/s parado).
 
+## Menus e mapa automático (feito, 2026-12-07)
+
+- **Portão por lista de tarefas verificadas** (`k_converted_tasks` em `kongo_fps.c`): a volta só vira passo completo
+  quando a tarefa de campo existe (`0x80028714` andando, `0x80028904` com menu/mapa por cima) **e** todas as tarefas
+  ativas estão na lista das cenas medidas: vista 3D, barra de comandos, submenu COMP, mapa automático. Qualquer outra
+  tarefa (diálogo, evento, batalha, outros menus como STATUS) mantém o comportamento original (30, velocidade certa)
+  até ser medida e incluída.
+- **Repetição de tecla** (`0x80018D44`, estado em `0x800B97F8`, 12 bytes por porta: +0 anterior, +2 segurado,
+  +4 apertado com repetição, +6 recém-apertado, +8 contador, +9 atraso): conta passos. Na volta intermediária o
+  controle é lido (toque novo vale na hora), mas tecla segurada não avança o contador nem repete. Medido: mesmos
+  instantes de repetição a 30 e a 60.
+- **Lua do HUD** (`0x80022AD8`, tarefa `800228D8`): par de contadores 8×8 que avança por passo e **devolve o quadro
+  atual** (`*a0`), usado para escolher o sprite. Na volta intermediária não avança, mas devolve o quadro (sem isso a
+  lua piscava — achado pelo usuário e pelo detector de tremedeira). Troca de quadro a cada 0,267 s nos dois modos.
+- **Barra azul giratória** (`0x80023C58`, argumento 5 = ponteiro do ângulo, −64 por passo, volta para 0x1000): meio
+  giro por volta. Período 2,1 s nos dois modos.
+- **Seta do jogador no mapa** (tarefa `0x8003BCA0`): contador `*($gp+0x7E0)+0x161E` por passo, alterna o sprite
+  `$gp+0x7DC` a cada 10 passos. Na volta intermediária contador e sprite são devolvidos. Piscada 0,333 s nos dois modos.
+- **Som**: o driver escreve por VBlank (`0x8007CCF4`), não por passo: música e efeitos já ficam certos.
+- **Medido a 60:** girando 55–58, andando 58, barra 58, mapa 58 imagens novas/s; STATUS (fora da lista) 30;
+  tremedeira 0 na vista 3D, mapa e COMP.
+
 ## Ferramentas
 
 - `KONGO_RAM_DUMP=<arquivo>` / `KONGO_RAM_SEQ=<dir>;<primeira volta>;<quantas>` /
   `KONGO_RAM_WATCH=<arquivo>,<endereço>,<bytes>` (registro por volta; em `port/Kongo/src/kongo_fps.c`).
 - Quem escreve num endereço: `PSX_DEBUG_SERVER=1` liga o servidor TCP (porta 4370; uma requisição JSON por conexão);
   `wtrace_arm` `{lo,hi}` e depois `wtrace_dump` dão PC, `$ra` e quadro de cada escrita.
-- `tools/dev/ram_tasks.py` lista as tarefas; `tools/dev/ram_diff.py` acha valores que se movem por passo.
-- Savestate de teste: `build/states/view3d.pst` copiado para `saves/openbios/state_80013FDC_slot00.pst` e carregado
-  com `PSX_LOAD_SLOT=0` (abre direto na vista 3D em ~8 s; derivado do disco, fora do Git).
+- `tools/dev/ram_tasks.py` lista as tarefas; `tools/dev/ram_diff.py` acha valores que se movem por passo;
+  `tools/dev/ram_speed.py <seq@30> <seq@60> [--osc]` compara a velocidade (ou as inversões, para pulsos) de cada
+  valor entre os dois modos. `KONGO_FPS60_SCENE=all` liga o portão em qualquer cena (só para medir).
+- `tools/dev/frame_rate.ps1 -Trace x.csv` grava o brilho médio da região por amostra (comparar períodos de animação);
+  passos `kKEY*n`.
+- Teclado: ○ = `X` (confirma/abre menu), ✕ = `S` (volta), ↑↓←→ setas.
+- Savestates de teste (derivados do disco, fora do Git), em `port/Kongo/saves/openbios/state_80013FDC_slotNN.pst` e
+  cópia em `build/states/`: slot 0 = vista 3D (`view3d.pst`), 1 = mapa automático (`automap.pst`), 2 = submenu COMP
+  (`comp_menu.pst`). Carregar com `PSX_LOAD_SLOT=N` (~8 s).
