@@ -78,6 +78,7 @@ Run $python @("$root\third_party\psxrecomp\psxrecomp_cli.py", 'ensure-toolchain'
 Add-ToolchainPath
 # Kongo's marked fixes to PSXRecomp (docs/UPSTREAM.md): idempotent, they stop the install if an anchor moved
 Run $python @('-I', "$root\tools\upstream\patch_test_registration.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_hd_texture_budget.py", "$root\third_party\psxrecomp")
 # fmt 9.1 (bundled by PSXRecomp) rejects its own format strings as consteval under clang 22: [KONGO] T011
 $env:CXXFLAGS = '-DFMT_CONSTEVAL='
 
@@ -102,6 +103,9 @@ foreach ($f in $deps.files | Where-Object { -not $_.when }) {
     if (Test-Path $dst) { Write-Output "ok: $($f.name)"; continue }
     $zip = "$root\build\dl_" + [IO.Path]::GetFileName($f.url)
     Download $f.url $zip
+    if ($f.sha256 -and (Get-FileHash $zip -Algorithm SHA256).Hash -ne $f.sha256) {
+        Remove-Item $zip; Fail "$($f.name): o arquivo baixado não confere (SHA-256 diferente do esperado)."
+    }
     Expand-Archive -Path $zip -DestinationPath $dst -Force
     Remove-Item $zip
 }

@@ -17,8 +17,11 @@
                  "why": "clang, CMake e Ninja usados para compilar o jogo" },
   "files": [
     { "name": "Real-ESRGAN ncnn Vulkan", "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
-      "sha256": null, "unzip": "third_party/realesrgan", "license": "BSD-3-Clause (models: BSD-3-Clause)", "required": true,
+      "sha256": "ABC02804E17982A3BE33675E4D471E91EA374E65B70167ABC09E31ACB412802D", "unzip": "third_party/realesrgan", "license": "BSD-3-Clause (models: BSD-3-Clause)", "required": true,
       "why": "upscaling por IA das texturas do jogo, feito no PC do usuário" },
+    { "name": "FFmpeg 7.1 essentials (gyan.dev)", "url": "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip",
+      "sha256": null, "unzip": "third_party/ffmpeg", "license": "GPL-3.0 (build); used as a separate program, not linked or redistributed", "required": true,
+      "why": "ampliar as texturas de 4× para 9× depois da IA e decodificar as FMVs (tools/textures, tools/fmv)" },
     { "name": "NVIDIA Streamline SDK (DLSS)", "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
       "sha256": null, "unzip": "third_party/streamline", "license": "NVIDIA RTX SDKs license",
       "required": false, "when": "rtx", "local": "C:\\DLSS",

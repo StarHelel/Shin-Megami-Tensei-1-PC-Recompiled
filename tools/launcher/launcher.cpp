@@ -390,6 +390,22 @@ static void write_confirm_layout(const std::string &dir) {
     // keybinds.ini (keyboard, every player): X = cross / S = circle is the original layout
     rewrite_lines(dir + "\\keybinds.ini", true, west ? "S" : "X", west ? "X" : "S");
 }
+// AI textures (T041): PSXRecomp's HD texture pack mod reads mods/state.toml (format 2, docs MOD_PACKAGES.md). Kongo uses
+// no other mod selection, so the launcher owns the file and rewrites it on every Play. OpenGL shows replacements.
+static void write_mod_state(const std::string &dir) {
+    std::string pack = path("textures\\SLPS-03170");
+    for (char &ch : pack) if (ch == '\\') ch = '/';
+    bool on = g.tex4k && have_tex4k();
+    CreateDirectoryA((dir + "\\mods").c_str(), NULL);
+    FILE *f = fopen((dir + "\\mods\\state.toml").c_str(), "w");
+    if (!f) return;
+    fprintf(f, "# Written by the Kongo launcher on every Play\nformat_version = 2\n\n"
+               "[[package]]\nid = \"psx.enhancement.hd-textures\"\nversion = \"1.0.0\"\n\n"
+               "[[feature]]\npackage_id = \"psx.enhancement.hd-textures\"\nid = \"hd-textures\"\nenabled = %s\n\n"
+               "[feature.values]\nreplacements = \"true\"\ndump = \"false\"\n\n"
+               "[feature.resources]\npack = \"%s\"\n", on ? "true" : "false", pack.c_str());
+    fclose(f);
+}
 static std::string g_status;
 static bool launch() {
     std::string exe = game_exe();
@@ -398,11 +414,11 @@ static bool launch() {
     SetEnvironmentVariableA("KONGO_FPS", g.fps60 ? "60" : "30");
     SetEnvironmentVariableA("KONGO_DLSS", g_rtx && have_dlss_files() ? k_dlss_ini[g.dlss] : "off");
     SetEnvironmentVariableA("KONGO_DLSS_PRESET", "K");
-    SetEnvironmentVariableA("KONGO_TEXTURES_4K", g.tex4k && have_tex4k() ? path("textures\\SLPS-03170").c_str() : "");
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
     std::string dir = exe.substr(0, exe.find_last_of('\\'));
     write_confirm_layout(dir);
+    write_mod_state(dir);
     std::string cmd = "\"" + exe + "\" --no-launcher --disc \"" + path("disc\\smt1_en.cue") + "\"";
     STARTUPINFOA si{sizeof si};
     PROCESS_INFORMATION pi{};
