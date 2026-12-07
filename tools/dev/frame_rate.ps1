@@ -46,7 +46,7 @@ public static class FR {
 [FR]::SetProcessDPIAware() | Out-Null
 $scan = @{ ENTER = @(0x1C, $false); X = @(0x2D, $false); S = @(0x1F, $false); UP = @(0x48, $true); DOWN = @(0x50, $true)
            LEFT = @(0x4B, $true); RIGHT = @(0x4D, $true) }
-if ($Env) { foreach ($kv in $Env -split ';') { $n, $v = $kv -split '=', 2; Set-Item "env:$n" $v } }
+if ($Env) { foreach ($kv in $Env -split ';(?=[A-Za-z_][A-Za-z0-9_]*=)') { $n, $v = $kv -split '=', 2; Set-Item "env:$n" $v } }
 $p = Start-Process -FilePath $Exe -ArgumentList @('--no-launcher', '--disc', "`"$root\disc\smt1_en.cue`"") -WorkingDirectory (Split-Path -Parent $Exe) -PassThru
 $held = @()
 try {

@@ -2,13 +2,14 @@
 # close the game (user rule: always close the game after testing). Bursts are checked by shake_detect.py.
 #   powershell -ExecutionPolicy Bypass -File tools\dev\play_script.ps1 -Script "w40 kENTER w5 s b12 kX*3 w2 s"
 # Steps: wN = wait N seconds (decimals ok) · kKEY[*n] = tap a key (n times) · hKEY:ms = hold a key · s = window shot
+#        cNAME = copy the RAM dump (needs KONGO_RAM_DUMP) to <out>\NAME.bin
 #        bN = burst of N consecutive captures (shake detector) · Keys: ENTER X S Z A UP DOWN LEFT RIGHT RSHIFT Q W E R
 param([Parameter(Mandatory = $true)][string]$Script, [string]$Out = 'build\shots', [string]$Exe = '', [string[]]$GameArgs = @())
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $Exe) { $Exe = "$root\port\Kongo\build-release\Kongo.exe" }
 $outDir = "$root\$Out"
-if (Test-Path $outDir) { Remove-Item "$outDir\*.png" -ErrorAction SilentlyContinue }
+if (Test-Path $outDir) { Remove-Item "$outDir\*.png", "$outDir\*.bin" -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force $outDir | Out-Null
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -32,7 +33,8 @@ public static class W {
 [W]::SetProcessDPIAware() | Out-Null
 $scan = @{ ENTER = @(0x1C, $false); X = @(0x2D, $false); S = @(0x1F, $false); Z = @(0x2C, $false); A = @(0x1E, $false)
            UP = @(0x48, $true); DOWN = @(0x50, $true); LEFT = @(0x4B, $true); RIGHT = @(0x4D, $true); RSHIFT = @(0x36, $false)
-           Q = @(0x10, $false); W = @(0x11, $false); E = @(0x12, $false); R = @(0x13, $false); SPACE = @(0x39, $false) }
+           Q = @(0x10, $false); W = @(0x11, $false); E = @(0x12, $false); R = @(0x13, $false); SPACE = @(0x39, $false)
+           F5 = @(0x3F, $false) }
 $p = Start-Process -FilePath $Exe -ArgumentList (@('--no-launcher', '--disc', "`"$root\disc\smt1_en.cue`"") + $GameArgs) -WorkingDirectory (Split-Path -Parent $Exe) -PassThru
 $shot = 0; $burst = 0
 function Get-Rect {
@@ -80,6 +82,11 @@ try {
                 $burst++; Focus
                 for ($i = 0; $i -lt [int]$Matches[1]; $i++) { Save-Shot ("burst{0}_{1:D2}" -f $burst, $i); Start-Sleep -Milliseconds 15 }
                 Write-Output "burst $burst"
+            }
+            '^c(\w+)$' {  # copy the latest RAM dump (KONGO_RAM_DUMP) to <out>\NAME.bin after it refreshes
+                if (-not $env:KONGO_RAM_DUMP) { throw "c$($Matches[1]) needs KONGO_RAM_DUMP" }
+                $name = $Matches[1]; Start-Sleep -Milliseconds 2300
+                Copy-Item $env:KONGO_RAM_DUMP "$outDir\$name.bin" -Force; Write-Output "ram $name"
             }
             default { throw "bad step $st" }
         }
