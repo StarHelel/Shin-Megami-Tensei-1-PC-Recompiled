@@ -2,7 +2,7 @@
 # Starts the recompiled game, optionally taps keys first, samples the region for -Seconds, prints the rate, closes the game.
 #   powershell -ExecutionPolicy Bypass -File tools\dev\frame_rate.ps1 -Before "w30 kENTER w6" -Seconds 4
 # -Trace <file.csv> writes "ms,mean brightness" per sample (compare animation periods between 30 and 60).
-# Steps: wN wait · kKEY[*n] tap (n times) · dKEY hold during the measurement. Region (-X -Y -W -H) is in client-area pixels; it must contain something that moves every game frame.
+# Steps: wN wait · kKEY[*n] tap (n times) · hKEY:ms hold for ms · dKEY hold during the measurement. Region (-X -Y -W -H) is in client-area pixels; it must contain something that moves every game frame.
 param([string]$Before = 'w30', [string]$Env = '', [double]$Seconds = 4, [int]$X = 0, [int]$Y = 0, [int]$W = 0, [int]$H = 0, [string]$Exe = '', [string]$Trace = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -48,7 +48,7 @@ public static class FR {
 '@
 [FR]::SetProcessDPIAware() | Out-Null
 $scan = @{ ENTER = @(0x1C, $false); X = @(0x2D, $false); S = @(0x1F, $false); UP = @(0x48, $true); DOWN = @(0x50, $true)
-           LEFT = @(0x4B, $true); RIGHT = @(0x4D, $true) }
+           LEFT = @(0x4B, $true); RIGHT = @(0x4D, $true); A = @(0x1E, $false); Z = @(0x2C, $false) }
 if ($Env) { foreach ($kv in $Env -split ';(?=[A-Za-z_][A-Za-z0-9_]*=)') { $n, $v = $kv -split '=', 2; Set-Item "env:$n" $v } }
 $p = Start-Process -FilePath $Exe -ArgumentList @('--no-launcher', '--disc', "`"$root\disc\smt1_en.cue`"") -WorkingDirectory (Split-Path -Parent $Exe) -PassThru
 $held = @()
@@ -63,6 +63,11 @@ try {
                     [FR]::Key($k[0], $k[1], $false); Start-Sleep -Milliseconds 120; [FR]::Key($k[0], $k[1], $true)
                     if ($i + 1 -lt $n) { Start-Sleep -Milliseconds 250 }
                 }
+            }
+            '^h(\w+):(\d+)$' {  # hold a key for N ms, then release (walk a set distance before measuring)
+                $p.Refresh(); [FR]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+                $k = $scan[$Matches[1].ToUpper()]; [FR]::Key($k[0], $k[1], $false)
+                Start-Sleep -Milliseconds ([int]$Matches[2]); [FR]::Key($k[0], $k[1], $true)
             }
             '^d(\w+)$' {  # press and keep held through the measurement (released at the end)
                 $p.Refresh(); [FR]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
