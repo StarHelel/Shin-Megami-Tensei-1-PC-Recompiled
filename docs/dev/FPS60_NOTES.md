@@ -83,6 +83,19 @@ espera `B+0x5BB0` (contagem regressiva) · modo de trajeto (`B+0x5BB4` bit 0, `0
 - **Medido a 60:** girando 55–58, andando 58, barra 58, mapa 58 imagens novas/s; STATUS (fora da lista) 30;
   tremedeira 0 na vista 3D, mapa e COMP.
 
+## Demais menus (feito, 2026-12-07)
+
+Primeira tela de MAGIC, ITEM, EQUIP, STATUS, CHANGE e dos itens do COMP (Summon, Return, Remove, Recover) medida
+30 × 60 (`ram_speed.py`, deriva e pulsos) e incluída na lista. Tarefas novas: janela de mensagem `8002103C` (o ▼ não
+anima), MAGIC `8011F720`, ITEM `8011D8E8`, EQUIP `8004340C`/`8011B9AC`/`8011CF54`, STATUS `8006C570`, CHANGE
+`8006808C`/`8006D800`.
+
+- **Cursor do CHANGE** (`0x800682E8`, a0 = tarefa, `*(tarefa+0x34)+0x7C` = contador do pulso de cor 0..14 por
+  passo): na volta intermediária o contador é devolvido.
+- **Medido a 60:** 50–58 imagens novas/s em todos (30 no modo 30); tremedeira 0; CHANGE sem diferença de velocidade.
+- **Fora da lista ainda** (ficam no original): as subtelas (alvo de item, escolha de equipamento, listas de demônios
+  com o grupo cheio etc.), diálogos/eventos, batalha, cidade.
+
 ## Ferramentas
 
 - `KONGO_RAM_DUMP=<arquivo>` / `KONGO_RAM_SEQ=<dir>;<primeira volta>;<quantas>` /
@@ -97,4 +110,6 @@ espera `B+0x5BB0` (contagem regressiva) · modo de trajeto (`B+0x5BB4` bit 0, `0
 - Teclado: ○ = `X` (confirma/abre menu), ✕ = `S` (volta), ↑↓←→ setas.
 - Savestates de teste (derivados do disco, fora do Git), em `port/Kongo/saves/openbios/state_80013FDC_slotNN.pst` e
   cópia em `build/states/`: slot 0 = vista 3D (`view3d.pst`), 1 = mapa automático (`automap.pst`), 2 = submenu COMP
-  (`comp_menu.pst`). Carregar com `PSX_LOAD_SLOT=N` (~8 s).
+  (`comp_menu.pst`), 3 MAGIC, 4 ITEM, 5 EQUIP, 6 STATUS, 7 CHANGE, 8 Summon, 9 Return, 10 Remove, 11 Recover
+  (`<nome>.pst`). Carregar com `PSX_LOAD_SLOT=N` (~8 s). Os testes de tela usam janela 1280 (`settings.toml`
+  `fullscreen = 0`, `window_width = 1280`); depois voltar para tela cheia 1920.

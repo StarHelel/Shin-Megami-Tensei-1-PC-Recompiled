@@ -68,15 +68,18 @@ static uint32_t g_state = 0;  /* guest address of Kongo's state block (Expansion
 #define SMT1_AUTOMAP_TASK    0x8003BCA0u  /* automap player marker: blinks every 10 steps (counter below) */
 #define SMT1_MAP_BLOCK_PTR   0x800B743Cu  /* $gp + 0x7E0 -> map block; +0x161E h: marker blink counter */
 #define SMT1_MAP_MARKER      0x800B7438u  /* $gp + 0x7DC b: marker sprite (0x22 = hidden phase) */
+#define SMT1_CHANGE_CURSOR   0x800682E8u  /* CHANGE menu cursor: a0 = task, *(task+0x34) + 0x7C h = colour pulse
+                                            counter (0..14, +1 per step) */
 #define SMT1_ANIM8X8        0x80022AD8u  /* (a0, a1) byte pair: a1++ each call, wraps at 8 into a0++; returns *a0
                                             (HUD moon frame, task 800228D8) */
 #define SMT1_HUD_SPIN       0x80023C58u  /* draws a spinning HUD part; arg 5 (stack +0x10) -> angle h, minus a
                                             per-step amount, wraps to 0x1000 below 0 (tasks 80023AB8 and 8002398x) */
 
 /* Task callbacks of the scenes converted and measured so far (docs/dev/FPS60_NOTES.md): the 3D field view (standing,
- * turning, walking), the command bar, the COMP submenu and the automap. A pass is converted only while the field task
+ * turning, walking), the command bar, the COMP submenu, the automap and the first screen of every other menu. A pass is converted only while the field task
  * exists and every running task is in this list: any other task (dialog, event, battle, other menus) keeps the
- * original behaviour until it has been measured and added. */
+ * original behaviour until it has been measured and added. Sub-screens of the menus (target lists, item use,
+ * equipment choice, demon lists) start other tasks and so stay at the original rate until measured. */
 static const uint32_t k_converted_tasks[] = {
     /* 3D field view */
     0x800142A4u, 0x800143DCu, 0x80028714u, 0x800389C4u, 0x80038F64u, 0x80039698u, 0x800687FCu, 0x80037C04u,
@@ -88,6 +91,10 @@ static const uint32_t k_converted_tasks[] = {
     0x801185E4u, 0x80066A2Cu, 0x80067E0Cu, 0x80068CA0u, 0x8001E7CCu,
     /* automap */
     0x8003DE14u, 0x80028350u, 0x8003CAC0u, 0x8003B304u, 0x8003BCA0u, 0x8003C810u, 0x8003B78Cu,
+    /* message window (COMP items, MAGIC, STATUS, CHANGE prompts) */
+    0x8002103Cu,
+    /* MAGIC, ITEM, EQUIP, STATUS, CHANGE (first screen of each) */
+    0x8011F720u, 0x8011D8E8u, 0x8004340Cu, 0x8011B9ACu, 0x8011CF54u, 0x8006C570u, 0x8006808Cu, 0x8006D800u,
 };
 
 static int scene_converted(void) {
@@ -297,6 +304,17 @@ static int smt1_automap_task(CPUState *cpu) {
     return 1;
 }
 
+/* CHANGE menu cursor: drawn every pass; its colour pulse counter only advances on the main pass. */
+static int smt1_change_cursor(CPUState *cpu) {
+    int in_between;
+    if (!in_converted_pass(&in_between) || !in_between) return 0;
+    const uint32_t data = psx_read_word(cpu->gpr[4] + 0x34u);
+    const uint16_t pulse = psx_read_half(data + 0x7Cu);
+    func_override_call_original(cpu);
+    psx_write_half(data + 0x7Cu, pulse);
+    return 1;
+}
+
 __attribute__((constructor)) static void kongo_fps_register(void) {
     func_override_add("kongo.fps60.main_vsync", SMT1_VSYNC, smt1_vsync, 0);
     for (int i = 0; i < N_LOOP; i++)
@@ -304,5 +322,6 @@ __attribute__((constructor)) static void kongo_fps_register(void) {
     func_override_add("kongo.fps60.motion_step", SMT1_MOTION_STEP, smt1_motion_step, FO_CREDIT_SELF);
     func_override_add("kongo.fps60.anim8x8", SMT1_ANIM8X8, smt1_anim8x8, 0);
     func_override_add("kongo.fps60.automap", SMT1_AUTOMAP_TASK, smt1_automap_task, FO_CREDIT_SELF);
+    func_override_add("kongo.fps60.change_cursor", SMT1_CHANGE_CURSOR, smt1_change_cursor, FO_CREDIT_SELF);
     func_override_add("kongo.fps60.hud_spin", SMT1_HUD_SPIN, smt1_hud_spin, FO_CREDIT_SELF);
 }
