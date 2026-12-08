@@ -18,7 +18,7 @@ __pycache__/
 /port/Kongo/.cache/
 /port/Kongo/saves/
 /port/*.log
-/Kongo.exe
+/SMT1.exe
 /kongo.ini
 /port/Kongo/generated/
 /port/Kongo/.gitmodules

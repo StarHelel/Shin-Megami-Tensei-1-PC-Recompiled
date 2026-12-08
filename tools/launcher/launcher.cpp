@@ -39,6 +39,15 @@ static const char *const k_tr[][3] = {
     {"API gráfica", "Graphics API", "API gráfica"},
     {"DirectX 12 (necessário para DLSS)", "DirectX 12 (needed for DLSS)", "DirectX 12 (necesario para DLSS)"},
     {"DLSS Frame Generation 2x", "DLSS Frame Generation 2x", "DLSS Frame Generation 2x"},
+    {"NVIDIA Reflex", "NVIDIA Reflex", "NVIDIA Reflex"},
+    {"Ligado", "On", "Activado"},
+    {"Ligado + Reforçado (Boost)", "On + Boost", "Activado + Boost"},
+    {"Reflex reduz o atraso entre o controle e a tela; o Reforçado mantém a placa no clock máximo (mais consumo).",
+     "Reflex cuts the delay between the controller and the screen; Boost keeps the card at full clocks (more power).",
+     "Reflex reduce el retraso entre el mando y la pantalla; Boost mantiene la tarjeta al máximo reloj (más consumo)."},
+    {"O Frame Generation precisa do Reflex: com ele ligado, Desligado vira Ligado.",
+     "Frame Generation needs Reflex: with it on, Off becomes On.",
+     "Frame Generation necesita Reflex: con él activado, Desactivado pasa a Activado."},
     {"Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela.",
      "Generates an extra frame between two of the game's: 30 FPS become 60 on screen.",
      "Genera un fotograma extra entre dos del juego: 30 FPS pasan a 60 en pantalla."},
@@ -108,7 +117,7 @@ static const char *const k_tr[][3] = {
     {"Nítida (original)", "Sharp (original)", "Nítida (original)"},
     {"Estável", "Stable", "Estable"},
     {"30 FPS (original)", "30 FPS (original)", "30 FPS (original)"},
-    {"60 FPS (quadros intermediários gerados)", "60 FPS (in-between frames generated)", "60 FPS (fotogramas intermedios generados)"},
+    {"60 FPS (nativo, em desenvolvimento)", "60 FPS (native, in development)", "60 FPS (nativo, en desarrollo)"},
     {"(precisa de instalação)", "(needs install)", "(necesita instalación)"},
     {"ok", "ok", "ok"},
     {"Zona morta do analógico", "Analog stick dead zone", "Zona muerta del analógico"},
@@ -136,6 +145,7 @@ static const char *const k_res_ui[] = {"", "1x - 320x240 (PS1)", "2x - 640x480",
 static const char *const k_wins[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"};
 static const char *const k_dlss_ini[] = {"off", "dlaa"};  // DLAA only (user 2026-12-07)
 static const char *const k_api_ini[] = {"opengl", "d3d12"};
+static const char *const k_reflex_ini[] = {"off", "on", "boost"};  // NVIDIA Reflex Low Latency (user 2026-12-07)
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
 static const char *const k_icon_ini[] = {"auto", "xbox", "ps4", "ps5", "switch", "keyboard"};
 static const char *const k_icon_ui[] = {"", "Xbox", "PlayStation 4", "PlayStation 5", "Nintendo Switch", "Teclado"};
@@ -143,6 +153,7 @@ static const char *const k_icon_ui[] = {"", "Xbox", "PlayStation 4", "PlayStatio
 struct Cfg {
     int lang = 0, res = 0, win = 2, fullscreen = 1, fps60 = 1, vsync = 1, dlss = 0, tex4k = 1, texfilter = 1, pgxp = 1;
     int api = 1, fg = 1;  // T050: DirectX 12 presentation, DLSS Frame Generation 2x
+    int reflex = 1;       // 0 off, 1 on, 2 on + boost
     int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
     std::string disc;
 };
@@ -176,6 +187,7 @@ static void load() {
         if (!strcmp(k, "dlss") && !strcmp(v, "quality")) g.dlss = 1;  // old setting: upscaling modes are gone
         pick("present_api", g.api, k_api_ini, 2);
         num("frame_generation", g.fg);
+        pick("reflex", g.reflex, k_reflex_ini, 3);
         pick("texture_filtering", g.texfilter, k_tex_ini, 3);
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
@@ -189,10 +201,10 @@ static bool save() {
     static const char *const langs[] = {"pt-BR", "en", "es"};
     FILE *f = fopen(path("kongo.ini").c_str(), "w");
     if (!f) return false;
-    fprintf(f, "# Kongo launcher settings (written by Kongo.exe)\n");
+    fprintf(f, "# Kongo launcher settings (written by SMT1.exe)\n");
     fprintf(f, "launcher_lang=%s\ninternal_resolution=%s\nwindow=%s\nfullscreen=%d\nfps60=%d\nvsync=%d\ndlss=%s\n",
             langs[g.lang], k_res_ini[g.res], k_wins[g.win], g.fullscreen, g.fps60, g.vsync, k_dlss_ini[g.dlss]);
-    fprintf(f, "present_api=%s\nframe_generation=%d\n", k_api_ini[g.api], g.fg);
+    fprintf(f, "present_api=%s\nframe_generation=%d\nreflex=%s\n", k_api_ini[g.api], g.fg, k_reflex_ini[g.reflex]);
     fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\ndisc=%s\n",
             g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz, g.disc.c_str());
     fclose(f);
@@ -432,6 +444,7 @@ static bool launch() {
     SetEnvironmentVariableA("KONGO_VSYNC", g.vsync ? "1" : "0");
     SetEnvironmentVariableA("KONGO_DLSS", rtx ? k_dlss_ini[g.dlss] : "off");
     SetEnvironmentVariableA("KONGO_FG", rtx && g.fg ? "2" : "off");
+    SetEnvironmentVariableA("KONGO_REFLEX", rtx ? k_reflex_ini[g.reflex] : "off");
     SetEnvironmentVariableA("KONGO_DLSS_PRESET", "K");
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
@@ -470,7 +483,7 @@ static void tab_graphics() {
     ImGui::Checkbox(T("Tela cheia"), &fs);
     ImGui::SameLine(200 * g_scale);
     ImGui::Checkbox(T("V-Sync"), &vs);
-    static const char *const fps[] = {"30 FPS (original)", "60 FPS (quadros intermediários gerados)"};
+    static const char *const fps[] = {"30 FPS (original)", "60 FPS (nativo, em desenvolvimento)"};
     combo("Taxa de quadros", &g.fps60, fps, 2);
     ImGui::Separator();
     static const char *const api[] = {"OpenGL", "DirectX 12 (necessário para DLSS)"};
@@ -481,11 +494,17 @@ static void tab_graphics() {
     bool fg = g.fg;
     ImGui::Checkbox(T("DLSS Frame Generation 2x"), &fg);
     g.fg = fg;
+    static const char *const rf[] = {"Desligado", "Ligado", "Ligado + Reforçado (Boost)"};
+    combo("NVIDIA Reflex", &g.reflex, rf, 3);
     ImGui::EndDisabled();
     if (!g_rtx) ImGui::TextDisabled("%s", T("DLSS indisponível: precisa de uma placa NVIDIA RTX."));
     else if (!have_dlss_files()) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", T("DLSS: placa RTX encontrada, mas os arquivos do DLSS ainda não foram instalados (aba Instalação)."));
     else if (g.api != 1) ImGui::TextDisabled("%s", T("DLSS e Frame Generation precisam do DirectX 12."));
-    else ImGui::TextDisabled("%s %s", T("Preset K forçado."), T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));
+    else {
+        ImGui::TextDisabled("%s %s", T("Preset K forçado."), T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));
+        ImGui::TextDisabled("%s", T("Reflex reduz o atraso entre o controle e a tela; o Reforçado mantém a placa no clock máximo (mais consumo)."));
+        if (g.fg && g.reflex == 0) ImGui::TextDisabled("%s", T("O Frame Generation precisa do Reflex: com ele ligado, Desligado vira Ligado."));
+    }
     ImGui::Separator();
     ImGui::BeginDisabled(!have_tex4k());
     ImGui::Checkbox(T("Texturas em 4K (upscaling por IA)"), &t4);

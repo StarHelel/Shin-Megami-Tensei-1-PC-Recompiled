@@ -1,5 +1,7 @@
-// Version info and the manifest (DPI awareness, modern controls) for Kongo.exe
+// Version info and the manifest (DPI awareness, modern controls) for SMT1.exe
 #include <winver.h>
+// Icon: the cover art widened to 4:3 (tools/launcher/make_icon.py); the first icon is the .exe's and the window's
+1 ICON "smt1.ico"
 1 24 "kongo.manifest"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,0

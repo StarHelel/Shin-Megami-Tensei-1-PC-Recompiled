@@ -16,7 +16,7 @@ def touch(p):
 class GuardTest(unittest.TestCase):
     def test_clean_package(self):
         with tempfile.TemporaryDirectory() as d:
-            touch(os.path.join(d, "Kongo.exe"))
+            touch(os.path.join(d, "SMT1.exe"))
             touch(os.path.join(d, "tools", "install_run.ps1"))
             self.assertEqual(package_guard.scan(d), [])
 

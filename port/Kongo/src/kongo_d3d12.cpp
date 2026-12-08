@@ -9,8 +9,15 @@
 // The PS1 has no depth buffer and the renderer no motion vectors: both are tagged as constant (far depth, zero motion);
 // DLSS-G then works from its optical flow.
 //
+// The D3D12 work and the (V-Sync) Present run on their own thread. The emulation thread only copies the finished GL
+// image into the shared texture and hands it over, never waiting for the screen: presenting on it, V-Sync with frame
+// generation (each real frame held for two refreshes of a 60 Hz screen) and the runtime's own 59.94 Hz pacer fought,
+// the game ran at ~57.7 VBlanks per second instead of 59.94 and the audio stuttered (user report and measurement,
+// 2026-12-07; 60.0 with V-Sync off). If the thread is still busy when a newer image comes, the older one is dropped.
+//
 // Turned on by KONGO_PRESENT=d3d12 (the launcher sets it, with KONGO_VSYNC). KONGO_DLSS=off and KONGO_FG=off turn the two features
-// off one at a time. Anything missing (no DLLs, no RTX GPU, no GL interop) -> logged once, GL keeps presenting as before.
+// off one at a time. KONGO_REFLEX = off | on (default) | boost picks NVIDIA Reflex Low Latency (+ Boost: the GPU keeps its
+// clocks up); frame generation always needs Reflex, so with FG "off" becomes "on". Anything missing (no DLLs, no RTX GPU, no GL interop) -> logged once, GL keeps presenting as before.
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -32,6 +39,7 @@ extern "C" int (*psx_present_override)(void *sdl_window);  // gpu_gl_renderer.c 
 extern "C" uint64_t psx_get_cycle_count(void);              // guest CPU cycles (psx_cycles.h)
 extern "C" uint32_t g_psx_vblank_cycles;                    // guest cycles per VBlank (psx_video_timing.h)
 extern "C" volatile uint32_t g_kongo_display_flips;         // the game's display flips (gpu.c, patched)
+extern "C" volatile uint32_t g_kongo_fmv_hd_changes;        // new HD movie pictures (gpu_fmv_hd.c, patched)
 
 // stderr, and KONGO_D3D12_LOG=<file> (the test scripts don't capture stderr)
 static void LOG(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -104,6 +112,7 @@ static PFun_slDLSSGSetOptions *p_slDLSSGSetOptions;
 static PFun_slDLSSGGetState *p_slDLSSGGetState;
 static PFun_slReflexSetOptions *p_slReflexSetOptions;
 static PFun_slReflexSleep *p_slReflexSleep;
+static bool reflex_ok;  // Reflex Low Latency on: slReflexSleep every presented frame
 static PFun_slPCLSetMarker *p_slPCLSetMarker;
 static bool sl_ok, dlss_ok, fg_ok, want_dlss, want_fg;
 static bool fg_on = true;  // FG mode last set (turned off while the game itself runs at 60: see fg_policy)
@@ -166,7 +175,7 @@ static bool load_gl(void) {
 
 // Streamline before any D3D12 / DXGI call. Without it D3D12 still presents (no DLAA / FG).
 static void load_streamline(void) {
-    if (env_off("KONGO_DLSS") && env_off("KONGO_FG")) return;
+    if (env_off("KONGO_DLSS") && env_off("KONGO_FG") && env_off("KONGO_REFLEX")) return;
     wchar_t dir[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);
     while (n && dir[n - 1] != L'\\' && dir[n - 1] != L'/') n--;
@@ -396,9 +405,16 @@ static bool init_device(void) {
                             sl_fn(sl::kFeaturePCL, "slPCLSetMarker", p_slPCLSetMarker);
         if (fg_ok && !reflex) { LOG("frame generation needs Reflex: off\n"); fg_ok = false; }
         if (reflex) {
+            const char *e = getenv("KONGO_REFLEX");
             sl::ReflexOptions ro{};
-            ro.mode = sl::ReflexMode::eLowLatency;
+            ro.mode = e && !_stricmp(e, "boost") ? sl::ReflexMode::eLowLatencyWithBoost
+                    : env_off("KONGO_REFLEX") && !fg_ok ? sl::ReflexMode::eOff : sl::ReflexMode::eLowLatency;
+            if (env_off("KONGO_REFLEX") && fg_ok) LOG("Reflex off requested, but frame generation needs it: on\n");
             if (p_slReflexSetOptions(ro) != sl::Result::eOk) LOG("slReflexSetOptions failed\n");
+            else {
+                reflex_ok = ro.mode != sl::ReflexMode::eOff;
+                LOG("Reflex: %s\n", !reflex_ok ? "off" : ro.mode == sl::ReflexMode::eLowLatency ? "on" : "on + boost");
+            }
         }
     }
     D3D12_COMMAND_QUEUE_DESC qd{};
@@ -462,6 +478,7 @@ static bool init(SDL_Window *win) {
     return true;
 }
 
+static bool fg_applied = true;  // FG mode last given to Streamline (present thread, or here with it idle)
 static void resize(UINT w, UINT h) {
     set_fg_options(false);
     wait_gpu();
@@ -472,7 +489,7 @@ static void resize(UINT w, UINT h) {
     sw_w = w;
     sw_h = h;
     if (!make_size_dependent(w, h)) { failed = true; return; }
-    set_fg_options(fg_on);
+    set_fg_options(fg_applied);
     LOG("resized to %ux%u\n", w, h);
 }
 
@@ -532,22 +549,23 @@ static void set_constants(const sl::FrameToken &token) {
 // KONGO_FG_AUTO=off keeps FG always on (old behaviour); KONGO_D3D12_STATS=1 logs the rates every 2 s.
 // Returns true when this VBlank's image is a repeat that FG replaces (not presented).
 static bool fg_policy(void) {
-    static uint32_t last_flips;
+    static uint32_t last_flips, last_fmv;
     static bool hist[16], skipped_last;
     static int hn;
     static uint64_t stat_t0, stat_cyc0;
     static uint32_t stat_vbl, stat_new, stat_pres;
-    const uint32_t flips = g_kongo_display_flips;
-    const bool fresh = flips != last_flips;
+    // A new image: the game flipped its display, or an HD movie (30 FPS over the game's 15) changed picture.
+    const uint32_t flips = g_kongo_display_flips, fmv = g_kongo_fmv_hd_changes;
+    const bool fresh = flips != last_flips || fmv != last_fmv;
     last_flips = flips;
+    last_fmv = fmv;
     hist[hn++ % 16] = fresh;
     if (fg_ok && hn >= 16 && !env_off("KONGO_FG_AUTO")) {
         int n = 0;
         for (bool v : hist) n += v;
         const bool want = fg_on ? n <= 11 : n <= 9;  // 16 VBlanks: ~8 new at 30 FPS, 16 at 60
         if (want != fg_on) {
-            fg_on = want;
-            set_fg_options(fg_on);
+            fg_on = want;  // applied by the present thread (set_fg_options)
             LOG("frame generation %s (%d new images in 16 VBlanks)\n", fg_on ? "on" : "off", n);
         }
     }
@@ -570,57 +588,50 @@ static bool fg_policy(void) {
     return skip;
 }
 
-static int present(void *sdl_window) {
-    if (failed) return 0;
-    SDL_Window *win = (SDL_Window *)sdl_window;
-    if (!swap) {
-        const LONG st = dev_state;
-        if (st == 0) return 0;  // still loading: OpenGL presents this frame
-        if (st < 0 || !init(win)) {
-            failed = true;
-            LOG("falling back to OpenGL presentation\n");
-            return 0;
-        }
-    }
-    int ww = 0, wh = 0;
-    SDL_GetWindowSizeInPixels(win, &ww, &wh);
-    if (ww > 0 && wh > 0 && ((UINT)ww != sw_w || (UINT)wh != sw_h)) {
-        resize((UINT)ww, (UINT)wh);
-        if (failed) return 0;
-    }
-    if (fg_policy()) return 1;  // a repeated image: FG generates the frame in its place
-    sl::FrameToken *token = nullptr;
-    const bool sl_frame = sl_ok && p_slGetNewFrameToken && p_slGetNewFrameToken(token, &frame_index) == sl::Result::eOk && token;
-    if (sl_frame && p_slPCLSetMarker) {
-        p_slPCLSetMarker(sl::PCLMarker::eSimulationStart, *token);
-        p_slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *token);
-        p_slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *token);
-    }
-    // GL: the finished window image -> the shared texture (flipped: GL rows go bottom-up)
+// Hand-over between the emulation thread (writes the shared texture) and the present thread.
+enum { PT_IDLE, PT_WRITING, PT_POSTED, PT_TAKEN };  // TAKEN: the copy out of the shared texture is not done yet
+static CRITICAL_SECTION pt_cs;
+static CONDITION_VARIABLE pt_cv;
+static HANDLE pt_thread;
+static int pt_state = PT_IDLE;
+static bool pt_busy, pt_quit, pt_fg;  // busy: a frame between take and Present; pt_fg: FG mode wanted for it
+
+// Present thread: one frame. The shared texture is copied first and handed back at once.
+static void present_frame(bool want_fg) {
     const UINT bi = swap->GetCurrentBackBufferIndex();
     if (fence->GetCompletedValue() < frame_fence[bi]) {
         fence->SetEventOnCompletion(frame_fence[bi], fence_event);
         WaitForSingleObject(fence_event, INFINITE);
     }
-    wait_gpu();  // the shared texture is free (last frame's copy done)
-    GLint old_read = 0, old_draw = 0;
-    glGetIntegerv(K_GL_READ_FRAMEBUFFER_BINDING, &old_read);
-    glGetIntegerv(K_GL_DRAW_FRAMEBUFFER_BINDING, &old_draw);
-    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-    glDisable(GL_SCISSOR_TEST);
-    glBindFramebuffer_(K_GL_READ_FRAMEBUFFER, 0);
-    glBindFramebuffer_(K_GL_DRAW_FRAMEBUFFER, gl_fbo);
-    glBlitFramebuffer_(0, 0, (GLint)sw_w, (GLint)sw_h, 0, (GLint)sw_h, (GLint)sw_w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer_(K_GL_READ_FRAMEBUFFER, (GLuint)old_read);
-    glBindFramebuffer_(K_GL_DRAW_FRAMEBUFFER, (GLuint)old_draw);
-    if (scissor) glEnable(GL_SCISSOR_TEST);
-    glFinish();
-    // D3D12: shared -> colour, DLAA colour -> out, out -> back buffer
-    ID3D12Resource *back = nullptr;
-    if (FAILED(swap->GetBuffer(bi, IID_PPV_ARGS(&back)))) { failed = true; return 0; }
     alloc[bi]->Reset();
     cl->Reset(alloc[bi], nullptr);
     cl->CopyResource(color_tex, shared_tex);
+    cl->Close();
+    {
+        ID3D12CommandList *lists[] = {cl};
+        queue->ExecuteCommandLists(1, lists);
+    }
+    wait_gpu();  // copied: the emulation thread may write the shared texture again
+    EnterCriticalSection(&pt_cs);
+    pt_state = PT_IDLE;
+    WakeAllConditionVariable(&pt_cv);
+    LeaveCriticalSection(&pt_cs);
+    // Switching FG costs tens of ms in Streamline: after the hand-back, so the game never waits for it.
+    if (want_fg != fg_applied) { set_fg_options(want_fg); fg_applied = want_fg; }
+    sl::FrameToken *token = nullptr;
+    const bool sl_frame = sl_ok && p_slGetNewFrameToken && p_slGetNewFrameToken(token, &frame_index) == sl::Result::eOk && token;
+    // Reflex: wait here, before the frame's work, so the GPU queue stays short (no-op when Reflex is off)
+    if (sl_frame && reflex_ok && p_slReflexSleep) p_slReflexSleep(*token);
+    if (sl_frame && p_slPCLSetMarker) {
+        p_slPCLSetMarker(sl::PCLMarker::eSimulationStart, *token);
+        p_slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *token);
+        p_slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *token);
+    }
+    // D3D12: shared -> colour, DLAA colour -> out, out -> back buffer
+    ID3D12Resource *back = nullptr;
+    if (FAILED(swap->GetBuffer(bi, IID_PPV_ARGS(&back)))) { failed = true; return; }
+    alloc[bi]->Reset();
+    cl->Reset(alloc[bi], nullptr);
     barrier(color_tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     bool dlaa_done = false;
     if (sl_frame) {
@@ -684,11 +695,100 @@ static int present(void *sdl_window) {
             LOG("frame generation: status 0x%x, presented %u frames since last check, max %u generated\n", (unsigned)s.status,
                 s.numFramesActuallyPresented, s.numFramesToGenerateMax);
     }
+}
+
+static DWORD WINAPI present_thread(void *) {
+    for (;;) {
+        EnterCriticalSection(&pt_cs);
+        while (!pt_quit && pt_state != PT_POSTED) SleepConditionVariableCS(&pt_cv, &pt_cs, INFINITE);
+        if (pt_quit) { LeaveCriticalSection(&pt_cs); break; }
+        pt_state = PT_TAKEN;
+        pt_busy = true;
+        const bool want_fg = pt_fg;
+        LeaveCriticalSection(&pt_cs);
+        if (!failed) present_frame(want_fg);
+        EnterCriticalSection(&pt_cs);
+        if (pt_state == PT_TAKEN) pt_state = PT_IDLE;  // (a failure before the copy)
+        pt_busy = false;
+        WakeAllConditionVariable(&pt_cv);
+        LeaveCriticalSection(&pt_cs);
+    }
+    return 0;
+}
+
+// Emulation thread, GL context current: called at every swap of the GL renderer.
+static int present(void *sdl_window) {
+    if (failed) return 0;
+    SDL_Window *win = (SDL_Window *)sdl_window;
+    if (!swap) {
+        const LONG st = dev_state;
+        if (st == 0) return 0;  // still loading: OpenGL presents this frame
+        if (st < 0 || !init(win)) {
+            failed = true;
+            LOG("falling back to OpenGL presentation\n");
+            return 0;
+        }
+        fg_applied = fg_on;
+        InitializeCriticalSection(&pt_cs);
+        InitializeConditionVariable(&pt_cv);
+        pt_thread = CreateThread(nullptr, 0, present_thread, nullptr, 0, nullptr);
+        if (!pt_thread) { failed = true; LOG("present thread failed: OpenGL presents\n"); return 0; }
+    }
+    int ww = 0, wh = 0;
+    SDL_GetWindowSizeInPixels(win, &ww, &wh);
+    if (ww > 0 && wh > 0 && ((UINT)ww != sw_w || (UINT)wh != sw_h)) {
+        EnterCriticalSection(&pt_cs);
+        while (pt_busy || pt_state == PT_POSTED || pt_state == PT_TAKEN) {
+            if (pt_state == PT_POSTED) { pt_state = PT_IDLE; continue; }  // drop it: the size changes
+            SleepConditionVariableCS(&pt_cv, &pt_cs, INFINITE);
+        }
+        pt_state = PT_WRITING;  // the thread stays away while the textures are rebuilt
+        LeaveCriticalSection(&pt_cs);
+        resize((UINT)ww, (UINT)wh);
+        EnterCriticalSection(&pt_cs);
+        pt_state = PT_IDLE;
+        LeaveCriticalSection(&pt_cs);
+        if (failed) return 0;
+    }
+    if (fg_policy()) return 1;  // a repeated image: FG generates the frame in its place
+    // Wait only while the present thread copies the previous image out of the shared texture (a GPU copy, short);
+    // a posted image it has not taken yet is simply replaced by this newer one.
+    EnterCriticalSection(&pt_cs);
+    while (pt_state == PT_TAKEN) SleepConditionVariableCS(&pt_cv, &pt_cs, INFINITE);
+    pt_state = PT_WRITING;
+    LeaveCriticalSection(&pt_cs);
+    // GL: the finished window image -> the shared texture (flipped: GL rows go bottom-up)
+    GLint old_read = 0, old_draw = 0;
+    glGetIntegerv(K_GL_READ_FRAMEBUFFER_BINDING, &old_read);
+    glGetIntegerv(K_GL_DRAW_FRAMEBUFFER_BINDING, &old_draw);
+    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer_(K_GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer_(K_GL_DRAW_FRAMEBUFFER, gl_fbo);
+    glBlitFramebuffer_(0, 0, (GLint)sw_w, (GLint)sw_h, 0, (GLint)sw_h, (GLint)sw_w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer_(K_GL_READ_FRAMEBUFFER, (GLuint)old_read);
+    glBindFramebuffer_(K_GL_DRAW_FRAMEBUFFER, (GLuint)old_draw);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    glFinish();
+    EnterCriticalSection(&pt_cs);
+    pt_state = PT_POSTED;
+    pt_fg = fg_on;
+    WakeAllConditionVariable(&pt_cv);
+    LeaveCriticalSection(&pt_cs);
     return 1;
 }
 
 static void shutdown_d3d12(void) {
     if (!swap) return;
+    if (pt_thread) {
+        EnterCriticalSection(&pt_cs);
+        pt_quit = true;
+        WakeAllConditionVariable(&pt_cv);
+        LeaveCriticalSection(&pt_cs);
+        WaitForSingleObject(pt_thread, 5000);
+        CloseHandle(pt_thread);
+        pt_thread = nullptr;
+    }
     set_fg_options(false);
     wait_gpu();
     if (sl_ok && p_slShutdown) p_slShutdown();
