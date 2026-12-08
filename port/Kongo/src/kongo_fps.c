@@ -217,11 +217,12 @@ static int smt1_pad_in_between(CPUState *cpu) {
 }
 
 void kongo_bgm_pass(void);  /* kongo_bgm.c (T071) */
+void kongo_cheats_pass(void);  /* kongo_cheats.c (T073) */
 
 /* One hook for all loop calls: which call it is comes from the return address. Returning 1 skips the call. */
 static int smt1_loop_call(CPUState *cpu) {
     const uint32_t ra = cpu->gpr[31];
-    if (ra == k_loop[0].ra) { dev_ram_dump(); kongo_bgm_pass(); }
+    if (ra == k_loop[0].ra) { dev_ram_dump(); kongo_bgm_pass(); kongo_cheats_pass(); }
     if (!kongo_fps60()) return 0;
     for (int i = 0; i < N_LOOP; i++) {
         if (k_loop[i].ra != ra) continue;

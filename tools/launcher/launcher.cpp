@@ -91,6 +91,22 @@ static const char *const k_tr[][3] = {
     {"Volume", "Volume", "Volumen"},
     {"Áudio de alta qualidade", "High-quality audio", "Audio de alta calidad"},
     {"Música de batalha", "Battle music", "Música de batalla"},
+    {"Cheats", "Cheats", "Trucos"},
+    {"Travar alinhamento", "Alignment lock", "Bloquear alineamiento"},
+    {"Os pontos de alinhamento ganhos não mudam o alinhamento atual (Law / Neutral / Chaos).",
+     "Alignment points you earn do not change your current alignment (Law / Neutral / Chaos).",
+     "Los puntos de alineamiento ganados no cambian el alineamiento actual (Law / Neutral / Chaos)."},
+    {"Dinheiro 999.999", "Money 999,999", "Dinero 999.999"},
+    {"O dinheiro vira 999.999 ao começar ou carregar um jogo; gastar funciona normalmente.",
+     "Money becomes 999,999 when a game starts or loads; spending works normally.",
+     "El dinero pasa a 999.999 al empezar o cargar una partida; gastar funciona normalmente."},
+    {"Magnetita 9.999 (travada)", "Magnetite 9,999 (locked)", "Magnetita 9.999 (bloqueada)"},
+    {"A magnetita fica sempre em 9.999: não aumenta nem diminui.", "Magnetite stays at 9,999: it never goes up or down.",
+     "La magnetita queda siempre en 9.999: no sube ni baja."},
+    {"XP ganho em batalhas", "Battle EXP gained", "EXP ganada en combates"},
+    {"Normal (1x)", "Normal (1x)", "Normal (1x)"},
+    {"Valem a partir da próxima vez que o jogo for aberto.", "They apply the next time the game is opened.",
+     "Se aplican la próxima vez que se abra el juego."},
     {"Remix de Tonica \u2605GF\u2605", "Remix by Tonica \u2605GF\u2605", "Remix de Tonica \u2605GF\u2605"},
     {"Original", "Original", "Original"},
     {"Combates comuns. Remix: \"Shin Megami Tensei I - Battle Theme [Remix]\", de Tonica \u2605GF\u2605 "
@@ -175,6 +191,7 @@ static const char *const k_api_ini[] = {"opengl", "d3d12"};
 static const char *const k_reflex_ini[] = {"off", "on", "boost"};  // NVIDIA Reflex Low Latency (user 2026-12-07)
 static const char *const k_tech_ini[] = {"dlss", "fsr"};             // T072: NVIDIA DLSS or AMD FSR
 static const char *const k_fsr_model_ini[] = {"int8", "lite", "fsr3"};  // T072: FSR 4 INT8 / INT8 Lite / FSR 3.1
+static const int k_xp_mult[] = {1, 3, 5, 10, 16, 99, 255};  // T073
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
 static const char *const k_icon_ini[] = {"auto", "xbox", "ps4", "ps5", "switch", "keyboard"};
 static const char *const k_icon_ui[] = {"", "Xbox", "PlayStation 4", "PlayStation 5", "Nintendo Switch", "Teclado"};
@@ -187,6 +204,7 @@ struct Cfg {
     int fsr_model = 0;    // T072: FSR AA on cards that are not AMD (k_fsr_model_ini)
     int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
     int battle_remix = 1;  // T071: 0 original battle music, 1 remix
+    int cheat_align = 0, cheat_macca = 0, cheat_mag = 0, cheat_xp = 0;  // T073 (cheat_xp: index in k_xp_mult)
     std::string disc;
 };
 static Cfg g;
@@ -226,6 +244,10 @@ static void load() {
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
         num("pgxp", g.pgxp); num("confirm_west", g.confirm_west); num("volume", g.volume); num("spu_hq", g.spu_hq); num("stick_deadzone", g.stick_dz); num("battle_remix", g.battle_remix);
+        num("cheat_alignment_lock", g.cheat_align); num("cheat_macca", g.cheat_macca); num("cheat_magnetite", g.cheat_mag);
+        if (!strcmp(k, "cheat_exp_multiplier")) {
+            for (int i = 0; i < 7; i++) if (atoi(v) == k_xp_mult[i]) g.cheat_xp = i;
+        }
         if (!strcmp(k, "disc")) g.disc = v;
     }
     fclose(f);
@@ -244,6 +266,8 @@ static bool save() {
     fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\nbattle_remix=%d\ndisc=%s\n",
             g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz,
             g.battle_remix, g.disc.c_str());
+    fprintf(f, "cheat_alignment_lock=%d\ncheat_macca=%d\ncheat_magnetite=%d\ncheat_exp_multiplier=%d\n", g.cheat_align,
+            g.cheat_macca, g.cheat_mag, k_xp_mult[g.cheat_xp]);
     fclose(f);
     return true;
 }
@@ -501,6 +525,10 @@ static bool launch() {
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
     SetEnvironmentVariableA("KONGO_BATTLE_MUSIC", g.battle_remix ? "remix" : "original");
+    SetEnvironmentVariableA("KONGO_CHEAT_ALIGN", g.cheat_align ? "1" : "0");  // T073
+    SetEnvironmentVariableA("KONGO_CHEAT_MACCA", g.cheat_macca ? "1" : "0");
+    SetEnvironmentVariableA("KONGO_CHEAT_MAG", g.cheat_mag ? "1" : "0");
+    SetEnvironmentVariableA("KONGO_CHEAT_XP", std::to_string(k_xp_mult[g.cheat_xp]).c_str());
     std::string dir = exe.substr(0, exe.find_last_of('\\'));
     write_confirm_layout(dir);
     write_mod_state(dir);
@@ -642,6 +670,24 @@ static void tab_audio() {
     ImGui::TextDisabled("%s", T("Combates comuns. Remix: \"Shin Megami Tensei I - Battle Theme [Remix]\", de Tonica \u2605GF\u2605 "
                                 "(youtu.be/rZcbfJxa5Us)."));
     ImGui::PopTextWrapPos();
+}
+static void cheat_box(const char *label, int *v, const char *tip) {
+    bool b = *v;
+    ImGui::Checkbox(T(label), &b);
+    *v = b;
+    ImGui::SetItemTooltip("%s", T(tip));
+}
+static void tab_cheats() {  // T073 (kongo_cheats.c)
+    cheat_box("Travar alinhamento", &g.cheat_align,
+              "Os pontos de alinhamento ganhos não mudam o alinhamento atual (Law / Neutral / Chaos).");
+    cheat_box("Dinheiro 999.999", &g.cheat_macca,
+              "O dinheiro vira 999.999 ao começar ou carregar um jogo; gastar funciona normalmente.");
+    cheat_box("Magnetita 9.999 (travada)", &g.cheat_mag, "A magnetita fica sempre em 9.999: não aumenta nem diminui.");
+    ImGui::PushItemWidth(380 * g_scale);
+    const char *xp[7] = {T("Normal (1x)"), "3x", "5x", "10x", "16x", "99x", "255x"};
+    ImGui::Combo(T("XP ganho em batalhas"), &g.cheat_xp, xp, 7);
+    ImGui::PopItemWidth();
+    ImGui::TextDisabled("%s", T("Valem a partir da próxima vez que o jogo for aberto."));
 }
 static void tab_install() {
     ImGui::PushTextWrapPos(0);
@@ -810,12 +856,13 @@ int main(int argc, char **argv) {
         if (ImGui::BeginTabBar("t")) {
             auto sel = [&](int i) -> ImGuiTabItemFlags {
                 if (shot) return shot_tab == i ? ImGuiTabItemFlags_SetSelected : 0;
-                return start_on_install && i == 3 ? ImGuiTabItemFlags_SetSelected : 0;
+                return start_on_install && i == 4 ? ImGuiTabItemFlags_SetSelected : 0;
             };
             if (ImGui::BeginTabItem(T("Gráficos"), NULL, sel(0))) { tab_graphics(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem(T("Controles"), NULL, sel(1))) { tab_controls(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem(T("Áudio"), NULL, sel(2))) { tab_audio(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem(T("Instalação"), NULL, sel(3))) { tab_install(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem(T("Cheats"), NULL, sel(3))) { tab_cheats(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem(T("Instalação"), NULL, sel(4))) { tab_install(); ImGui::EndTabItem(); }
             start_on_install = false;
             ImGui::EndTabBar();
         }
