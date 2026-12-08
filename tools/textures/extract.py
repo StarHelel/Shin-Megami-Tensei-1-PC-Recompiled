@@ -21,11 +21,15 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "disc"))
 from xxh3 import xxh3_64  # noqa: E402
+import battle_icons  # noqa: E402
 from iso9660 import Disc  # noqa: E402
 
 SOURCES = ["DATA.BIN"]  # disc files that hold the game's TIMs
 # Palettes the game builds in code for text and menus (recovered from dumps by tools/dev/find_palettes.py)
 RUNTIME_PALETTES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runtime_palettes.json")
+
+
+PATCHED_FROM = {}  # pixel hash of a TIM patched by disc_tims -> stock pixel hash (runtime_palettes.json key)
 
 
 def runtime_palettes(path=RUNTIME_PALETTES):
@@ -227,15 +231,17 @@ def names_for(fl, clut, rect, pix, extra=None):
         pal = words[k:k + size]
         pal_hash = xxh3_64(cdata[2 * k:2 * (k + size)])
         yield f"texupload-{mode}-{src:016X}-{pal_hash:016X}-{w}x{h}-0-0-{tw}x{h}-P0-{size - 1}", pal
-    for lo, hi, words in (extra or {}).get(f"{src:016X}", ()):
+    # a TIM Kongo patches at run time keeps the game-built palettes recorded for its stock pixels
+    for lo, hi, words in (extra or {}).get(f"{src:016X}", (extra or {}).get(PATCHED_FROM.get(src, ""), ())):
         # Pmin-max hashes the first max-min+1 CLUT words (from index 0), as PSXRecomp's runtime does
         pal = tuple(words) + (0,) * (size - len(words))
         pal_hash = xxh3_64(b"".join(v.to_bytes(2, "little") for v in pal[:hi - lo + 1]))
         yield f"texupload-{mode}-{src:016X}-{pal_hash:016X}-{w}x{h}-0-0-{tw}x{h}-P{lo}-{hi}", pal
 
 
-def disc_tims(disc):
-    """Yield (file, [(offset, tim)], RLE block count) per SOURCES file; offset = the TIM's, or its RLE block's."""
+def disc_tims(disc, patch=True):
+    """Yield (file, [(offset, tim)], RLE block count) per SOURCES file; offset = the TIM's, or its RLE block's.
+    patch: TIMs Kongo changes at run time come out changed (battle_icons.py: the new battle icons), as uploaded."""
     for src in SOURCES:
         lba, size = disc.find(src)
         data = disc.read(lba, size)
@@ -244,6 +250,14 @@ def disc_tims(disc):
         for block, decoded in rle_tims(data):
             packed += 1
             found += [(block, t) for t in scan_tims(decoded)]
+        if patch:
+            out = []
+            for o, t in found:
+                pix = battle_icons.patch_sheet(t[3], t[4])
+                if pix != t[4]:
+                    PATCHED_FROM[xxh3_64(pix)] = f"{xxh3_64(t[4]):016X}"
+                out.append((o, t[:4] + (pix,)))
+            found = out
         yield src, found, packed
 
 

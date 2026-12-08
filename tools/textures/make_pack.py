@@ -41,7 +41,7 @@ import extract  # noqa: E402
 
 GAME_ID = "SLPS-03170"
 SCALE = 9
-PACK_VERSION = 7 # bump when the recipe changes: an older pack is rebuilt
+PACK_VERSION = 8  # bump when the recipe changes: an older pack is rebuilt (8: new battle icons, T070)
 # 4-bit TIMs inside these DATA.BIN byte ranges are drawn art (anime model); every other texture is a background.
 DRAWN_RANGES = [
     (0x000000, 0x0A2B80),   # fonts, interface sheets (some RLE-packed), effects, title screen: logo, side panels

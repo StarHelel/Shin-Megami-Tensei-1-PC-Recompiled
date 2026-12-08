@@ -3,6 +3,8 @@
 #   powershell -ExecutionPolicy Bypass -File tools\dev\play_script.ps1 -Script "w40 kENTER w5 s b12 kX*3 w2 s"
 # Steps: wN = wait N seconds (decimals ok) · kKEY[*n] = tap a key (n times) · hKEY:ms = hold a key · dKEY / uKEY = key down / up · s = window shot
 #        cNAME = copy the RAM dump (needs KONGO_RAM_DUMP) to <out>\NAME.bin
+#        m = loop mark · jMAP:N = go back to the mark (at most N times) while the city map is on screen (light centre;
+#        a random battle ends the loop, encounters come at varying times)
 #        bN = burst of N consecutive captures (shake detector) · Keys: ENTER X S Z A UP DOWN LEFT RIGHT RSHIFT Q W E R
 param([Parameter(Mandatory = $true)][string]$Script, [string]$Out = 'build\shots', [string]$Exe = '', [string[]]$GameArgs = @())
 $ErrorActionPreference = 'Stop'
@@ -56,9 +58,24 @@ function Save-Shot([string]$name) {
     $bmp.Save("$outDir\$name.png", [Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
 }
+function Test-Map {  # city map on screen: the centre of the window is light (mean > 150 of 255); a battle is darker
+    $r = Get-Rect
+    if (-not $r) { return $false }
+    $w = [int]($r[2] / 4); $h = [int]($r[3] / 4)
+    $bmp = New-Object Drawing.Bitmap $w, $h
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r[0] + [int]($r[2] * 3 / 8), $r[1] + [int]($r[3] / 4), 0, 0, $bmp.Size)
+    $sum = 0; $n = 0
+    for ($y = 0; $y -lt $h; $y += 4) { for ($x = 0; $x -lt $w; $x += 4) { $c = $bmp.GetPixel($x, $y); $sum += $c.R + $c.G + $c.B; $n += 3 } }
+    $g.Dispose(); $bmp.Dispose()
+    return ($sum / $n) -gt 150
+}
 function Focus { $r = Get-Rect; if ($r) { [W]::SetForegroundWindow($r[4]) | Out-Null } }
 try {
-    foreach ($st in ($Script -split '\s+' | Where-Object { $_ })) {
+    $steps = @($Script -split '\s+' | Where-Object { $_ })
+    $mark = 0; $jumps = 0
+    for ($si = 0; $si -lt $steps.Count; $si++) {
+        $st = $steps[$si]
         $p.Refresh()
         if ($p.HasExited) { Write-Output "game exited (code $($p.ExitCode)) before step $st"; break }
         switch -regex ($st) {
@@ -93,6 +110,11 @@ try {
                 if (-not $env:KONGO_RAM_DUMP) { throw "c$($Matches[1]) needs KONGO_RAM_DUMP" }
                 $name = $Matches[1]; Start-Sleep -Milliseconds 2300
                 Copy-Item $env:KONGO_RAM_DUMP "$outDir\$name.bin" -Force; Write-Output "ram $name"
+            }
+            '^m$' { $mark = $si; $jumps = 0 }
+            '^jMAP:(\d+)$' {
+                if ($jumps -lt [int]$Matches[1] -and (Test-Map)) { $jumps++; $si = $mark }
+                else { Write-Output "loop ended after $jumps repeats" }
             }
             default { throw "bad step $st" }
         }
