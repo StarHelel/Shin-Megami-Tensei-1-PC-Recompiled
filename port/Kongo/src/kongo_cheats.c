@@ -17,6 +17,10 @@
  *                         record; s0 is multiplied there, so the "gained N EXP" message shows the real amount too.
  * 4. KONGO_CHEAT_MAG=1    Magnetite fixed at 9 999: the add/spend routine (0x8004C790) changes nothing, and the value
  *                         is written back every main-loop pass.
+ * 5. KONGO_CHEAT_POINTS=1 5 attribute points per hero level instead of 1. After the EXP add the same loop sets the new
+ *                         level, puts the levels gained in s0 and calls 0x8004DF34 (returning to 0x8011AF14) right
+ *                         before storing s0 at 0x8012529A -- the points the stat screen hands out. s0 x5 there, hero
+ *                         (combatant 0) only.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -36,13 +40,18 @@ void psx_write_word(uint32_t addr, uint32_t v);
 #define SMT1_EXP_RA       0x8011AE78u
 #define SMT1_EXP_ADD_PC   0x8011AE94u  /* lw $v0,0($s2): the EXP add of that loop (overlay identity check) */
 #define SMT1_EXP_ADD_OP   0x8E420000u
+#define SMT1_STAT_CALL    0x8004DF34u
+#define SMT1_POINTS_RA    0x8011AF14u
+#define SMT1_POINTS_ST_PC 0x8011AF20u  /* sh $s0,0x529A($v1): the points store (overlay identity check) */
+#define SMT1_POINTS_ST_OP 0xA470529Au
+#define POINTS_PER_LEVEL  5u
 #define OFF_MACCA         0xBA0u
 #define OFF_MAG           0xBA4u
 #define MACCA_VALUE       999999u
 #define MAG_VALUE         9999u
 #define EXP_MAX           9999999u
 
-static int g_align, g_macca, g_mag;
+static int g_align, g_macca, g_mag, g_points;
 static uint32_t g_xp = 1;
 static uint32_t g_macca_seen = 0xFFFFFFFFu;  /* last value the game itself produced (or we wrote) */
 
@@ -82,6 +91,12 @@ static int exp_level(CPUState *cpu) {
     return 0;  /* the original runs */
 }
 
+static int level_points(CPUState *cpu) {
+    if (cpu->gpr[31] == SMT1_POINTS_RA && cpu->gpr[4] == 0 && psx_read_word(SMT1_POINTS_ST_PC) == SMT1_POINTS_ST_OP)
+        cpu->gpr[16] = (uint32_t)(int16_t)cpu->gpr[16] * POINTS_PER_LEVEL;
+    return 0;  /* the original runs */
+}
+
 /* Called once per main-loop pass (kongo_fps.c). */
 void kongo_cheats_pass(void) {
     if (!g_macca && !g_mag) return;
@@ -103,6 +118,7 @@ __attribute__((constructor)) static void kongo_cheats_register(void) {
     g_align = env_on("KONGO_CHEAT_ALIGN");
     g_macca = env_on("KONGO_CHEAT_MACCA");
     g_mag = env_on("KONGO_CHEAT_MAG");
+    g_points = env_on("KONGO_CHEAT_POINTS");
     const char *x = getenv("KONGO_CHEAT_XP");
     if (x && *x) {
         long m = strtol(x, NULL, 10);
@@ -111,5 +127,6 @@ __attribute__((constructor)) static void kongo_cheats_register(void) {
     if (g_align) func_override_add("kongo.cheat.align_lock", SMT1_ALIGN_ADD, align_add, 0);
     if (g_macca) func_override_add("kongo.cheat.macca", SMT1_MACCA_ADD, macca_add, 0);
     if (g_mag) func_override_add("kongo.cheat.mag", SMT1_MAG_ADD, mag_add, 0);
+    if (g_points) func_override_add("kongo.cheat.level_points", SMT1_STAT_CALL, level_points, 0);
     if (g_xp > 1) func_override_add("kongo.cheat.exp", SMT1_EXP_LEVEL, exp_level, 0);
 }
