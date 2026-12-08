@@ -22,3 +22,5 @@ __pycache__/
 /kongo.ini
 /port/Kongo/generated/
 /port/Kongo/.gitmodules
+# the battle remix is Tonica ★GF★'s work, not ours: each user supplies their own copy (README, "Música de batalha")
+/music/

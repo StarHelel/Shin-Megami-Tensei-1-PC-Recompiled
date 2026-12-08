@@ -9,6 +9,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dxgi.h>
+#include <d3d12.h>
 #include <shellapi.h>
 #include <cstdio>
 #include <cstring>
@@ -39,6 +40,14 @@ static const char *const k_tr[][3] = {
     {"API gráfica", "Graphics API", "API gráfica"},
     {"DirectX 12 (necessário para DLSS)", "DirectX 12 (needed for DLSS)", "DirectX 12 (necesario para DLSS)"},
     {"DirectX 12 (necessário para DLSS e FSR)", "DirectX 12 (needed for DLSS and FSR)", "DirectX 12 (necesario para DLSS y FSR)"},
+    {"OpenGL + DirectX 12 (DLSS / FSR 4)", "OpenGL + DirectX 12 (DLSS / FSR 4)", "OpenGL + DirectX 12 (DLSS / FSR 4)"},
+    {"DirectX 12 nativo (FSR 3.1, base do Xbox)", "Native DirectX 12 (FSR 3.1, the Xbox base)", "DirectX 12 nativo (FSR 3.1, base de Xbox)"},
+    {"AMD FSR 3.1 (AA nativo, melhor imagem)", "AMD FSR 3.1 (native AA, best image)", "AMD FSR 3.1 (AA nativo, mejor imagen)"},
+    {"AMD FSR 3.1 Quality (renderiza menor e amplia, mais leve)", "AMD FSR 3.1 Quality (renders smaller and upscales, lighter)",
+     "AMD FSR 3.1 Quality (renderiza más pequeño y amplía, más ligero)"},
+    {"Renderizador DirectX 12 próprio do port (o mesmo do Xbox One X): FSR 3.1 e FSR Frame Generation 3.1. O Frame Generation liga sozinho quando o jogo está a 30 FPS.",
+     "The port's own DirectX 12 renderer (the same as on Xbox One X): FSR 3.1 and FSR Frame Generation 3.1. Frame Generation turns itself on while the game runs at 30 FPS.",
+     "Renderizador DirectX 12 propio del port (el mismo de Xbox One X): FSR 3.1 y FSR Frame Generation 3.1. El Frame Generation se activa solo cuando el juego va a 30 FPS."},
     {"Tecnologia de imagem", "Image technology", "Tecnología de imagen"},
     {"Anti-aliasing", "Anti-aliasing", "Antialiasing"},
     {"AMD FSR 4 (AA nativo, melhor imagem)", "AMD FSR 4 (native AA, best image)", "AMD FSR 4 (AA nativo, mejor imagen)"},
@@ -78,6 +87,12 @@ static const char *const k_tr[][3] = {
     {"Ainda não geradas: aba Instalação.", "Not generated yet: Install tab.", "Aún no generadas: pestaña Instalación."},
     {"Filtragem de texturas", "Texture filtering", "Filtrado de texturas"},
     {"Correção de geometria (PGXP)", "Geometry correction (PGXP)", "Corrección de geometría (PGXP)"},
+    {"Velocidade do CD (carregamentos)", "CD speed (loading)", "Velocidad del CD (cargas)"},
+    {"Original (1x)", "Original (1x)", "Original (1x)"},
+    {"8x (recomendado)", "8x (recommended)", "8x (recomendado)"},
+    {"Lê os dados do disco mais rápido: trocas de cena, batalhas e a tela de título carregam antes. Filmes e áudio continuam na velocidade original.",
+     "Reads game data from the disc faster: scene changes, battles and the title screen load sooner. Movies and audio keep the original speed.",
+     "Lee los datos del disco más rápido: cambios de escena, batallas y la pantalla de título cargan antes. Películas y audio mantienen la velocidad original."},
     {"Ícones de botão", "Button icons", "Iconos de botón"},
     {"Automático (pelo controle conectado)", "Automatic (from the connected controller)", "Automático (según el mando conectado)"},
     {"Controles conectados:", "Connected controllers:", "Mandos conectados:"},
@@ -132,6 +147,15 @@ static const char *const k_tr[][3] = {
      "(ShinMegamiTenseiPS1_English_v1.1.xdelta) se busca junto al disco o en una carpeta 'translation' a su lado."},
     {"O que este PC tem", "What this PC has", "Lo que tiene este PC"},
     {"Falta: será baixado", "Missing: will be downloaded", "Falta: se descargará"},
+    {"Python 3.11 ou mais novo", "Python 3.11 or newer", "Python 3.11 o más reciente"},
+    {"Placa com DirectX 12", "DirectX 12 graphics card", "Tarjeta con DirectX 12"},
+    {"Vulkan (upscaler de IA)", "Vulkan (AI upscaler)", "Vulkan (reescalador IA)"},
+    {"Falta: atualize o driver da placa de vídeo", "Missing: update the graphics driver", "Falta: actualiza el controlador de vídeo"},
+    {"Espaço livre (uns 20 GB)", "Free space (about 20 GB)", "Espacio libre (unos 20 GB)"},
+    {"Pouco espaço: libere uns 20 GB", "Low space: free about 20 GB", "Poco espacio: libera unos 20 GB"},
+    {"FFmpeg (texturas e música)", "FFmpeg (textures and music)", "FFmpeg (texturas y música)"},
+    {"Remix da música de batalha", "Battle music remix", "Remix de la música de batalla"},
+    {"Falta music\\battle_remix.mp3 (toca a original)", "Missing music\\battle_remix.mp3 (original plays)", "Falta music\\battle_remix.mp3 (suena la original)"},
     {"Falta: será feito na instalação", "Missing: made during install", "Falta: se hará en la instalación"},
     {"Não se aplica (sem placa RTX)", "Not applicable (no RTX card)", "No aplica (sin tarjeta RTX)"},
     {"Disco traduzido para inglês", "Disc translated to English", "Disco traducido al inglés"},
@@ -191,11 +215,13 @@ static const char *const k_res_ui[] = {"", "1x - 320x240 (PS1)", "2x - 640x480",
                                        "6x - 1920x1440", "8x - 2560x1920", "720p", "1080p", "1440p", "4K (2160p)"};
 static const char *const k_wins[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"};
 static const char *const k_dlss_ini[] = {"off", "dlaa"};  // DLAA only (user 2026-12-07)
-static const char *const k_api_ini[] = {"opengl", "d3d12"};
+static const char *const k_api_ini[] = {"opengl", "d3d12", "d3d12native"};  // T075: 2 = native D3D12 renderer
+static const char *const k_fsr_mode_ini[] = {"native", "quality"};           // T075: native renderer FSR 3.1
 static const char *const k_reflex_ini[] = {"off", "on", "boost"};  // NVIDIA Reflex Low Latency (user 2026-12-07)
 static const char *const k_tech_ini[] = {"dlss", "fsr"};             // T072: NVIDIA DLSS or AMD FSR
 static const char *const k_fsr_model_ini[] = {"int8", "lite", "fsr3"};  // T072: FSR 4 INT8 / INT8 Lite / FSR 3.1
 static const int k_xp_mult[] = {1, 3, 5, 10, 16, 99, 255};  // T073
+static const int k_disc_speed[] = {1, 2, 4, 8, 16};         // T078 (kongo_loading.c)
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
 static const char *const k_icon_ini[] = {"auto", "xbox", "ps4", "ps5", "switch", "keyboard"};
 static const char *const k_icon_ui[] = {"", "Xbox", "PlayStation 4", "PlayStation 5", "Nintendo Switch", "Teclado"};
@@ -206,8 +232,10 @@ struct Cfg {
     int reflex = 1;       // 0 off, 1 on, 2 on + boost
     int tech = -1;        // T072: 0 DLSS, 1 FSR, -1 = DLSS on an RTX card with its files, else FSR
     int fsr_model = 0;    // T072: FSR AA on cards that are not AMD (k_fsr_model_ini)
+    int fsr_mode = 0;     // T075: native renderer, FSR 3.1 native AA / Quality (k_fsr_mode_ini)
     int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
     int battle_remix = 1;  // T071: 0 original battle music, 1 remix
+    int disc_speed = 3;    // T078: index in k_disc_speed (8x)
     int cheat_align = 0, cheat_macca = 0, cheat_mag = 0, cheat_xp = 0, cheat_points = 0;  // T073 (cheat_xp: index in k_xp_mult)
     std::string disc;
 };
@@ -239,7 +267,8 @@ static void load() {
         pick("window", g.win, k_wins, 5);
         pick("dlss", g.dlss, k_dlss_ini, 2);
         if (!strcmp(k, "dlss") && !strcmp(v, "quality")) g.dlss = 1;  // old setting: upscaling modes are gone
-        pick("present_api", g.api, k_api_ini, 2);
+        pick("present_api", g.api, k_api_ini, 3);
+        pick("fsr_mode", g.fsr_mode, k_fsr_mode_ini, 2);
         num("frame_generation", g.fg);
         pick("reflex", g.reflex, k_reflex_ini, 3);
         pick("upscaler", g.tech, k_tech_ini, 2);
@@ -252,6 +281,9 @@ static void load() {
         num("cheat_level_points", g.cheat_points);
         if (!strcmp(k, "cheat_exp_multiplier")) {
             for (int i = 0; i < 7; i++) if (atoi(v) == k_xp_mult[i]) g.cheat_xp = i;
+        }
+        if (!strcmp(k, "disc_speed")) {
+            for (int i = 0; i < 5; i++) if (atoi(v) == k_disc_speed[i]) g.disc_speed = i;
         }
         if (!strcmp(k, "disc")) g.disc = v;
     }
@@ -267,12 +299,13 @@ static bool save() {
             langs[g.lang], k_res_ini[g.res], k_wins[g.win], g.fullscreen, g.fps60, g.vsync, k_dlss_ini[g.dlss]);
     fprintf(f, "present_api=%s\nframe_generation=%d\nreflex=%s\n", k_api_ini[g.api], g.fg, k_reflex_ini[g.reflex]);
     if (g.tech >= 0) fprintf(f, "upscaler=%s\n", k_tech_ini[g.tech]);
-    fprintf(f, "fsr_model=%s\n", k_fsr_model_ini[g.fsr_model]);
+    fprintf(f, "fsr_model=%s\nfsr_mode=%s\n", k_fsr_model_ini[g.fsr_model], k_fsr_mode_ini[g.fsr_mode]);
     fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\nbattle_remix=%d\ndisc=%s\n",
             g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz,
             g.battle_remix, g.disc.c_str());
     fprintf(f, "cheat_alignment_lock=%d\ncheat_macca=%d\ncheat_magnetite=%d\ncheat_exp_multiplier=%d\ncheat_level_points=%d\n",
             g.cheat_align, g.cheat_macca, g.cheat_mag, k_xp_mult[g.cheat_xp], g.cheat_points);
+    fprintf(f, "disc_speed=%d\n", k_disc_speed[g.disc_speed]);
     fclose(f);
     return true;
 }
@@ -301,10 +334,56 @@ static bool on_path(const char *exe) {
     if (!SearchPathA(NULL, exe, NULL, MAX_PATH, buf, NULL)) return false;
     return !strstr(buf, "WindowsApps");  // (the Store's python.exe stub only opens the Store)
 }
+// exit code 0 of a hidden command (5 s at most)
+static bool run_ok(std::string cmd) {
+    STARTUPINFOA si{sizeof si};
+    PROCESS_INFORMATION pi{};
+    std::vector<char> c(cmd.begin(), cmd.end());
+    c.push_back(0);
+    if (!CreateProcessA(NULL, c.data(), NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return false;
+    DWORD rc = 1;
+    if (WaitForSingleObject(pi.hProcess, 5000) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &rc);
+    else TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return rc == 0;
+}
+// PSXRecomp needs Python 3.11+: an older Python on PATH does not count (install_common.ps1 Get-PythonExe)
 static bool have_python() {
-    if (on_path("python.exe") || on_path("py.exe")) return true;
+    static const char *ver = " -c \"import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)\"";
+    for (const char *exe : {"python.exe", "py.exe"}) {
+        char buf[MAX_PATH];
+        if (SearchPathA(NULL, exe, NULL, MAX_PATH, buf, NULL) && !strstr(buf, "WindowsApps") &&
+            run_ok(std::string("\"") + buf + "\"" + ver)) return true;
+    }
     char *la = getenv("LOCALAPPDATA");
-    return la && exists(std::string(la) + "\\Programs\\Python");
+    if (!la) return false;
+    WIN32_FIND_DATAA fd;
+    const std::string base = std::string(la) + "\\Programs\\Python\\";
+    HANDLE h = FindFirstFileA((base + "Python3*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool ok = false;
+    do ok = run_ok("\"" + base + fd.cFileName + "\\python.exe\"" + ver); while (!ok && FindNextFileA(h, &fd));
+    FindClose(h);
+    return ok;
+}
+static bool have_d3d12() {  // a hardware DirectX 12 device at feature level 11.0 (what both renderers create)
+    HMODULE m = LoadLibraryA("d3d12.dll");
+    if (!m) return false;
+    auto create = (PFN_D3D12_CREATE_DEVICE)(void *)GetProcAddress(m, "D3D12CreateDevice");
+    const bool ok = create && SUCCEEDED(create(NULL, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), NULL));
+    FreeLibrary(m);
+    return ok;
+}
+static bool have_vulkan() {  // Real-ESRGAN runs on Vulkan (installed with the graphics driver)
+    char sys[MAX_PATH];
+    GetSystemDirectoryA(sys, MAX_PATH);
+    return exists(std::string(sys) + "\\vulkan-1.dll");
+}
+static bool enough_space() {  // the same limits as install_run.ps1
+    ULARGE_INTEGER fr;
+    if (!GetDiskFreeSpaceExA(g_root.c_str(), &fr, NULL, NULL)) return true;
+    const unsigned long long need = exists(path("textures\\SLPS-03170\\replacements")) ? 4ull : 20ull;
+    return fr.QuadPart >= need << 30;
 }
 static bool have_toolchain() {
     char *up = getenv("USERPROFILE");
@@ -334,6 +413,7 @@ static bool have_fsr_files() {  // next to the game exe, where kongo_fsr.cpp loa
 }
 // T072: which technology the game gets (0 DLSS, 1 FSR, -1 none)
 static int tech_in_use() {
+    if (g.api == 2) return have_fsr_files() ? 1 : -1;  // T075: the native renderer has FSR 3.1 only (no DLSS)
     const bool dlss = g_rtx && have_dlss_files(), fsr = have_fsr_files();
     if (dlss && (g.tech == 0 || (g.tech < 0) || !fsr)) return 0;
     return fsr ? 1 : -1;
@@ -344,13 +424,19 @@ struct Check { const char *what; bool ok; const char *missing; };
 static std::vector<Check> g_checks;
 static void refresh_checks() {
     g_checks.clear();
-    g_checks.push_back({"Python", have_python(), "Falta: será baixado"});
+    g_checks.push_back({"Placa com DirectX 12", have_d3d12(), "Falta: atualize o driver da placa de vídeo"});
+    g_checks.push_back({"Vulkan (upscaler de IA)", have_vulkan(), "Falta: atualize o driver da placa de vídeo"});
+    g_checks.push_back({"Espaço livre (uns 20 GB)", enough_space(), "Pouco espaço: libere uns 20 GB"});
+    g_checks.push_back({"Python 3.11 ou mais novo", have_python(), "Falta: será baixado"});
     g_checks.push_back({"Git", on_path("git.exe"), "Falta: será baixado"});
     g_checks.push_back({"PSXRecomp", exists(path("third_party\\psxrecomp\\psxrecomp_cli.py")), "Falta: será baixado"});
     g_checks.push_back({"Toolchain (clang, CMake, Ninja)", have_toolchain(), "Falta: será baixado"});
     g_checks.push_back({"Disco traduzido para inglês", exists(path("disc\\smt1_en.bin")), "Falta: será feito na instalação"});
     g_checks.push_back({"Jogo recompilado", !game_exe().empty(), "Falta: será feito na instalação"});
     g_checks.push_back({"Upscaler de IA (Real-ESRGAN)", exists(path("third_party\\realesrgan")), "Falta: será baixado"});
+    g_checks.push_back({"FFmpeg (texturas e música)", exists(path("third_party\\ffmpeg")), "Falta: será baixado"});
+    g_checks.push_back({"Remix da música de batalha", exists(path("port\\Kongo\\build-release\\music\\battle_remix.kbgm")),
+                        exists(path("music\\battle_remix.mp3")) ? "Falta: será feito na instalação" : "Falta music\\battle_remix.mp3 (toca a original)"});
     g_checks.push_back({"Texturas 4K", have_tex4k(), "Falta: será feito na instalação"});
     g_checks.push_back({"DLSS (NVIDIA RTX)", have_dlss_files(), g_rtx ? "Falta: será baixado" : "Não se aplica (sem placa RTX)"});
     g_checks.push_back({"AMD FSR (FidelityFX)", have_fsr_files(), "Falta: será baixado"});
@@ -517,19 +603,22 @@ static bool launch() {
     if (exe.empty() || !save() || !write_runtime_settings(exe)) { g_status = T("Não foi possível abrir o jogo."); return false; }
     // Settings the runtime does not read from settings.toml yet travel as environment (Kongo runtime hooks, T020-T050)
     SetEnvironmentVariableA("KONGO_FPS", g.fps60 ? "60" : "30");
-    const int tech = g.api == 1 ? tech_in_use() : -1;  // DLSS / FSR need DirectX 12
+    const int tech = g.api >= 1 ? tech_in_use() : -1;  // DLSS / FSR need DirectX 12
     const bool rtx = tech == 0;
-    SetEnvironmentVariableA("KONGO_PRESENT", k_api_ini[g.api]);
+    const bool native = g.api == 2;   // T075: the native D3D12 renderer (no OpenGL, so no present override)
+    SetEnvironmentVariableA("KONGO_PRESENT", native ? "opengl" : k_api_ini[g.api]);
     SetEnvironmentVariableA("KONGO_VSYNC", g.vsync ? "1" : "0");
     SetEnvironmentVariableA("KONGO_UPSCALER", tech == 1 ? "fsr" : "dlss");
     SetEnvironmentVariableA("KONGO_DLSS", tech >= 0 ? k_dlss_ini[g.dlss] : "off");  // (AA on / off, for either)
     SetEnvironmentVariableA("KONGO_FG", tech >= 0 && g.fg ? "2" : "off");
     SetEnvironmentVariableA("KONGO_REFLEX", rtx ? k_reflex_ini[g.reflex] : "off");
-    SetEnvironmentVariableA("KONGO_FSR_MODEL", k_fsr_model_ini[g.fsr_model]);
+    SetEnvironmentVariableA("KONGO_FSR_MODEL", native ? "fsr3" : k_fsr_model_ini[g.fsr_model]);
+    SetEnvironmentVariableA("KONGO_FSR_MODE", k_fsr_mode_ini[g.fsr_mode]);
     SetEnvironmentVariableA("KONGO_DLSS_PRESET", "K");
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
     SetEnvironmentVariableA("KONGO_BATTLE_MUSIC", g.battle_remix ? "remix" : "original");
+    SetEnvironmentVariableA("KONGO_DISC_SPEED", std::to_string(k_disc_speed[g.disc_speed]).c_str());  // T078
     SetEnvironmentVariableA("KONGO_CHEAT_ALIGN", g.cheat_align ? "1" : "0");  // T073
     SetEnvironmentVariableA("KONGO_CHEAT_MACCA", g.cheat_macca ? "1" : "0");
     SetEnvironmentVariableA("KONGO_CHEAT_MAG", g.cheat_mag ? "1" : "0");
@@ -539,6 +628,7 @@ static bool launch() {
     write_confirm_layout(dir);
     write_mod_state(dir);
     std::string cmd = "\"" + exe + "\" --no-launcher --disc \"" + path("disc\\smt1_en.cue") + "\"";
+    cmd += native ? " --renderer d3d12" : " --renderer opengl";
     STARTUPINFOA si{sizeof si};
     PROCESS_INFORMATION pi{};
     std::vector<char> c(cmd.begin(), cmd.end());
@@ -573,20 +663,27 @@ static void tab_graphics() {
     static const char *const fps[] = {"30 FPS (original)", "60 FPS (nativo, em desenvolvimento)"};
     combo("Taxa de quadros", &g.fps60, fps, 2);
     ImGui::Separator();
-    static const char *const api[] = {"OpenGL", "DirectX 12 (necessário para DLSS e FSR)"};
-    combo("API gráfica", &g.api, api, 2);
+    static const char *const api[] = {"OpenGL", "OpenGL + DirectX 12 (DLSS / FSR 4)", "DirectX 12 nativo (FSR 3.1, base do Xbox)"};
+    combo("API gráfica", &g.api, api, 3);
     // T072: NVIDIA DLSS (RTX) or AMD FSR (any card); the choice only shows when both are installed
     const bool dlss_ok = g_rtx && have_dlss_files(), fsr_ok = have_fsr_files();
     int tech = tech_in_use();
     ImGui::BeginDisabled(g.api != 1);
-    if (dlss_ok && fsr_ok) {
+    if (dlss_ok && fsr_ok && g.api != 2) {
         static const char *const te[] = {"NVIDIA DLSS", "AMD FSR"};
         combo("Tecnologia de imagem", &tech, te, 2);
         g.tech = tech;
     }
     ImGui::EndDisabled();
-    ImGui::BeginDisabled(tech < 0 || g.api != 1);
-    if (tech == 1) {
+    ImGui::BeginDisabled(tech < 0 || g.api == 0);
+    if (g.api == 2) {
+        // T075: FSR 3.1 only: native AA, or Quality (rendered at 1/1.5 and upscaled) for slower cards
+        static const char *const aa[] = {"Desligado", "AMD FSR 3.1 (AA nativo, melhor imagem)", "AMD FSR 3.1 Quality (renderiza menor e amplia, mais leve)"};
+        int sel = g.dlss ? 1 + g.fsr_mode : 0;
+        combo("Anti-aliasing", &sel, aa, 3);
+        g.dlss = sel > 0;
+        if (sel > 0) g.fsr_mode = sel - 1;
+    } else if (tech == 1) {
         // FSR AA: off / on, and on a card that is not AMD the model (INT8, INT8 Lite or FSR 3.1)
         static const char *const aa[] = {"Desligado", "AMD FSR 4 (AA nativo, melhor imagem)", "AMD FSR 4 Lite (AA nativo, mais leve)",
                                          "AMD FSR 3.1 (AA nativo, o mais leve)"};
@@ -601,7 +698,7 @@ static void tab_graphics() {
     bool fg = g.fg;
     ImGui::Checkbox(T(tech == 1 ? "FSR Frame Generation 2x" : "DLSS Frame Generation 2x"), &fg);
     g.fg = fg;
-    if (tech != 1) {
+    if (tech != 1 && g.api != 2) {
         static const char *const rf[] = {"Desligado", "Ligado", "Ligado + Reforçado (Boost)"};
         combo("NVIDIA Reflex", &g.reflex, rf, 3);
     }
@@ -610,8 +707,12 @@ static void tab_graphics() {
         if (g_rtx && !have_dlss_files())
             ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", T("DLSS: placa RTX encontrada, mas os arquivos do DLSS ainda não foram instalados (aba Instalação)."));
         ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", T("FSR: os arquivos do AMD FidelityFX ainda não foram instalados (aba Instalação)."));
-    } else if (g.api != 1) ImGui::TextDisabled("%s", T("DLSS, FSR e Frame Generation precisam do DirectX 12."));
-    else if (tech == 1) {
+    } else if (g.api == 0) ImGui::TextDisabled("%s", T("DLSS, FSR e Frame Generation precisam do DirectX 12."));
+    else if (g.api == 2) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", T("Renderizador DirectX 12 próprio do port (o mesmo do Xbox One X): FSR 3.1 e FSR Frame Generation 3.1. O Frame Generation liga sozinho quando o jogo está a 30 FPS."));
+        ImGui::PopTextWrapPos();
+    } else if (tech == 1) {
         ImGui::TextDisabled("%s", T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));
         if (!g_amd) ImGui::PushTextWrapPos(0), ImGui::TextDisabled("%s", T("FSR 4 em placas que não são AMD usa o modelo INT8 (não oficial, um pouco mais pesado). O Frame Generation é o FSR 3.1 "
                                                "(o FSR 4 com IA só roda em Radeon RX 9000).")), ImGui::PopTextWrapPos();
@@ -628,6 +729,9 @@ static void tab_graphics() {
     static const char *const tf[] = {"Nítida (original)", "Suave (bilinear)", "Estável"};
     combo("Filtragem de texturas", &g.texfilter, tf, 3);
     ImGui::Checkbox(T("Correção de geometria (PGXP)"), &pg);
+    static const char *const ds[] = {"Original (1x)", "2x", "4x", "8x (recomendado)", "16x"};
+    combo("Velocidade do CD (carregamentos)", &g.disc_speed, ds, 5);
+    ImGui::SetItemTooltip("%s", T("Lê os dados do disco mais rápido: trocas de cena, batalhas e a tela de título carregam antes. Filmes e áudio continuam na velocidade original."));
     g.fullscreen = fs; g.vsync = vs; g.tex4k = t4; g.pgxp = pg;
     ImGui::PopItemWidth();
 }

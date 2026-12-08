@@ -62,6 +62,7 @@ psxrecomp_add_game_runtime(psx-runtime
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_battle_ui.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_bgm.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_cheats.c"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_loading.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_d3d12.cpp"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_fsr.cpp"
     # CODEGEN_SETUP_SOURCES -- add with recomp-ui / wizard later

@@ -2,14 +2,21 @@
 function Refresh-Path {
     $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
 }
+function Test-PythonOk([string]$exe) {
+    # PSXRecomp's psxrecomp_cli.py needs Python 3.11 or newer; an older Python on PATH must not be picked
+    & $exe -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}
 function Get-PythonExe {
+    $cands = @()
     foreach ($c in @('python', 'py')) {
         $g = Get-Command $c -ErrorAction SilentlyContinue
         # (the Microsoft Store "python" alias only opens the Store: skip WindowsApps stubs)
-        if ($g -and $g.Source -notlike '*WindowsApps*') { return $g.Source }
+        if ($g -and $g.Source -notlike '*WindowsApps*') { $cands += $g.Source }
     }
-    $local = Get-ChildItem "$env:LOCALAPPDATA\Programs\Python" -Filter python.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($local) { return $local.FullName }
+    $cands += @(Get-ChildItem "$env:LOCALAPPDATA\Programs\Python" -Filter python.exe -Recurse -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
+    foreach ($c in $cands) { if (Test-PythonOk $c) { return $c } }
     return $null
 }
 function Get-BashExe {
@@ -32,6 +39,7 @@ function Test-Tool([string]$check) {
 }
 # winget first; without winget (old Windows 10, LTSC) the pinned official installer from deps.json, silently
 function Install-Tool($w) {
+    $ErrorActionPreference = 'Continue'  # (winget's stderr is progress, not failure: see Run in install_run.ps1)
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         $a = @('install', '--id', $w.id, '-e', '--accept-package-agreements', '--accept-source-agreements', '--silent', '--scope', 'user')
         Write-Output "> winget $($a -join ' ')"
@@ -80,6 +88,12 @@ function Find-TranslationPatch([string]$discDir) {
         if ($f) { return $f.FullName }
     }
     return $null
+}
+# Real-ESRGAN (texture upscaling) runs on Vulkan: the GPU driver installs vulkan-1.dll
+function Test-Vulkan { return Test-Path "$env:SystemRoot\System32\vulkan-1.dll" }
+function Get-FreeGB([string]$dir) {
+    $d = (Get-Item -LiteralPath $dir).PSDrive
+    return [math]::Floor($d.Free / 1GB)
 }
 function Test-RtxGpu {
     $gpus = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue

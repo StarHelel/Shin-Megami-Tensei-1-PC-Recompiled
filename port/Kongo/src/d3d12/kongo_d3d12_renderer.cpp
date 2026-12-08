@@ -16,6 +16,13 @@
 // One command list records all work in order; gpu_sync submits it and waits (as the Vulkan backend does), and every
 // present syncs first. Shaders: src/d3d12/shaders/*.hlsl, compiled by fxc at build time (shader model 5.1).
 // KONGO_D3D12_DEBUG=1 turns on the D3D12 debug layer and prints its messages.
+//
+// [KONGO] T076: HD texture replacements (gpu_hd_textures.h, hooks from tools/upstream/patch_d3d12_hd_textures.py), as
+// the GL renderer does them: while a texture pack is active the backend runs in "native authority" -- the software
+// rasterizer keeps gpu.c's CPU VRAM exact (texture hashing, guest reads), the raw mirror is refreshed from that CPU
+// VRAM instead of packed from the hr image (which now holds HD pixels), and every textured draw asks the pack for a
+// replacement and samples it (alpha modes 1-5 as in the GL shader). Replacements live in a GPU cache with full mip
+// chains (KONGO_D3D12_HD_BUDGET_MB, default 2048).
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -23,9 +30,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 #include <SDL3/SDL.h>
 
 #include "gpu.h"
+#include "gpu_hd_textures.h"
+#include "gpu_gl_renderer.h"
+#include "gpu_fmv_hd.h"
+#include "../kongo_fsr.h"   // [KONGO] T075: AMD FSR 3.1.6 + FSR Frame Generation on the present
 #include "gpu_render.h"
 #include "gpu_sw_renderer.h"
 #include "host_osd.h"
@@ -50,7 +62,7 @@ int psx_netplay_active(void);
 
 #define VRAM_W 1024
 #define VRAM_H 512
-#define MAX_SCALE 8
+#define MAX_SCALE 16   // 1024 * 16 = 16384, the D3D12 texture limit (main.cpp: D3D12_MAX_INTERNAL_SCALE)
 
 static void dlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void dlog(const char *fmt, ...) {
@@ -93,12 +105,17 @@ static ID3D12PipelineState *s_pso_pack, *s_pso_present;
 enum {
     SLOT_VRAM_SRV = 0, SLOT_RAW_UAV = 1,   // the pack table (t0, u0)
     SLOT_RAW_SRV, SLOT_SCRATCH_SRV, SLOT_UP_SRV, SLOT_CPRES_SRV,
+    SLOT_FMV_SRV0, SLOT_FMV_SRV1, SLOT_FMV_SRV2,   // HD movie pictures (FMV_TEX, rotating)
+    SLOT_FSR_OUT,                          // FSR's output, drawn into the back buffer
     SLOT_WIDE_SRV0,                        // + wide surface index
-    SLOT_COUNT = SLOT_WIDE_SRV0 + 4
+    SLOT_HD_NULL = SLOT_WIDE_SRV0 + 4,     // t1 when a textured batch has no HD replacement
+    SLOT_HD0,                              // + HD cache entry index
+    HD_CACHE_CAP = 2048,
+    SLOT_COUNT = SLOT_HD0 + HD_CACHE_CAP
 };
 static ID3D12DescriptorHeap *s_heap_srv, *s_heap_rtv, *s_heap_dsv;
 static UINT s_inc_srv, s_inc_rtv, s_inc_dsv;
-enum { RTV_VRAM = 0, RTV_WIDE0 = 1, RTV_BACK0 = 5, RTV_COUNT = 8 };
+enum { RTV_VRAM = 0, RTV_WIDE0 = 1, RTV_BACK0 = 5, RTV_FSR_COLOR = 8, RTV_FSR_DEPTH = 9, RTV_FSR_MVEC = 10, RTV_COUNT = 11 };
 enum { DSV_MAIN = 0, DSV_WIDE0 = 1, DSV_COUNT = 5 };
 
 static D3D12_CPU_DESCRIPTOR_HANDLE cpu_srv(int slot) {
@@ -207,7 +224,7 @@ static float s_pc_x[3], s_pc_y[3];
 static int s_pq_valid = 0;
 static float s_pq[3];
 
-#define TEXV 19
+#define TEXV 24   // 19 native + HD origin u/v, source w/h, alpha mode (T076)
 typedef struct { float v[TEXV]; } TexVert;
 #define TBUF_VERTS 24576
 static ID3D12Resource *s_tbuf;
@@ -336,6 +353,8 @@ static UINT64 s_ring_off;
 #define DEDICATED_MAX 64
 static ID3D12Resource *s_dedicated[DEDICATED_MAX];
 static int s_dedicated_n;
+static UINT64 s_dedicated_bytes;   // big HD uploads: sync before this many staging bytes pile up
+#define DEDICATED_BYTES_MAX (256ull << 20)
 
 static ID3D12Resource *make_buffer(UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES st) {
     D3D12_HEAP_PROPERTIES hp = {};
@@ -358,9 +377,10 @@ static ID3D12Resource *make_buffer(UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RES
 // May call gpu_sync, so callers allocate before they start recording a pass.
 static uint8_t *ring_alloc(UINT64 bytes, UINT64 align, ID3D12Resource **buf, UINT64 *off) {
     if (bytes > RING_BYTES / 2) {
-        if (s_dedicated_n >= DEDICATED_MAX) gpu_sync();
+        if (s_dedicated_n >= DEDICATED_MAX || s_dedicated_bytes + bytes > DEDICATED_BYTES_MAX) gpu_sync();
         ID3D12Resource *r = make_buffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
         if (!r) return nullptr;
+        s_dedicated_bytes += bytes;
         void *p = nullptr;
         r->Map(0, nullptr, &p);
         s_dedicated[s_dedicated_n++] = r;
@@ -421,6 +441,7 @@ static void gpu_sync(void) {
     }
     for (int i = 0; i < s_dedicated_n; i++) release(s_dedicated[i]);
     s_dedicated_n = 0;
+    s_dedicated_bytes = 0;
     s_ring_off = 0;
     if (s_vmap) {
         if (s_vcount && s_vbase) memmove(s_vmap, s_vmap + s_vbase, (size_t)s_vcount * sizeof(Vert));
@@ -502,11 +523,14 @@ static ID3D12RootSignature *make_root_signature(const D3D12_ROOT_SIGNATURE_DESC 
 }
 
 static int create_root_signatures(void) {
-    // Graphics: b0 = 12 root constants, t0 = one SRV table, s0 point / s1 linear clamp samplers.
+    // Graphics: b0 = 12 root constants, t0 = one SRV table, t1 = the HD replacement table (T076), s0 point / s1 linear
+    // clamp samplers.
     D3D12_DESCRIPTOR_RANGE srv = {};
     srv.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     srv.NumDescriptors = 1;
-    D3D12_ROOT_PARAMETER p[2] = {};
+    D3D12_DESCRIPTOR_RANGE hd = srv;
+    hd.BaseShaderRegister = 1;
+    D3D12_ROOT_PARAMETER p[3] = {};
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     p[0].Constants.Num32BitValues = 12;
     p[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
@@ -514,6 +538,8 @@ static int create_root_signatures(void) {
     p[1].DescriptorTable.NumDescriptorRanges = 1;
     p[1].DescriptorTable.pDescriptorRanges = &srv;
     p[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    p[2] = p[1];
+    p[2].DescriptorTable.pDescriptorRanges = &hd;
     D3D12_STATIC_SAMPLER_DESC smp[2] = {};
     for (int i = 0; i < 2; i++) {
         smp[i].Filter = i ? D3D12_FILTER_MIN_MAG_MIP_LINEAR : D3D12_FILTER_MIN_MAG_MIP_POINT;
@@ -523,7 +549,7 @@ static int create_root_signatures(void) {
         smp[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     }
     D3D12_ROOT_SIGNATURE_DESC d = {};
-    d.NumParameters = 2;
+    d.NumParameters = 3;
     d.pParameters = p;
     d.NumStaticSamplers = 2;
     d.pStaticSamplers = smp;
@@ -572,6 +598,8 @@ static ID3D12PipelineState *get_pipeline(int prog, int blend, int stencil, int c
         {"TEXCOORD", 4, DXGI_FORMAT_R32_FLOAT, 0, 52, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 56, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 6, DXGI_FORMAT_R32_FLOAT, 0, 72, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 76, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 8, DXGI_FORMAT_R32_FLOAT, 0, 92, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     };
     D3D12_GRAPHICS_PIPELINE_STATE_DESC d = {};
     d.pRootSignature = s_rs_gfx;
@@ -582,7 +610,7 @@ static ID3D12PipelineState *get_pipeline(int prog, int blend, int stencil, int c
     } else if (prog == 1) {
         d.VS = {k_tex_vs, sizeof k_tex_vs};
         d.PS = {k_tex_ps, sizeof k_tex_ps};
-        d.InputLayout = {tex_in, 9};
+        d.InputLayout = {tex_in, 11};
     } else {
         d.VS = {k_blit_vs, sizeof k_blit_vs};
         d.PS = {k_blit_ps, sizeof k_blit_ps};
@@ -671,8 +699,51 @@ static int create_fixed_pipelines(void) {
     return 1;
 }
 
+// ---------------------------------------------------------------- AMD FSR (T075)
+// KONGO_UPSCALER=fsr: FSR 3.1.6 native AA on the presented image (KONGO_FSR_MODE=quality: rendered at 1/1.5 of the
+// window and upscaled, the fallback for slower GPUs), and FSR Frame Generation 3.1.6 2x through FFX's proxy swapchain
+// (KONGO_FG=off: none; KONGO_DLSS=off: no AA, as for the OpenGL present). kongo_fsr.cpp drives the FFX API.
+static bool s_fsr_want, s_fsr_fg;   // FSR in use; frame generation wanted (and its proxy swapchain made)
+static bool s_fsr_quality, s_fsr_broken;
+static unsigned s_vendor;
+static IDXGISwapChain4 *s_fsr_swap;  // the proxy (= s_sc; no reference of its own)
+static Tex s_fsr_color, s_fsr_depth, s_fsr_mvec, s_fsr_out;
+static int s_fsr_w, s_fsr_h, s_fsr_rw, s_fsr_rh;   // output / render size the contexts were made for (0: none)
+static bool env_off(const char *name) {
+    const char *e = getenv(name);
+    return e && (*e == '0' || !_stricmp(e, "off") || !_stricmp(e, "false"));
+}
+static void fsr_load(void) {
+    const char *u = getenv("KONGO_UPSCALER");
+    s_fsr_want = u && !_stricmp(u, "fsr");
+    if (!s_fsr_want) return;
+    const char *m = getenv("KONGO_FSR_MODE");
+    s_fsr_quality = m && !_stricmp(m, "quality");
+    // FSR 3.1.6, as on the Xbox One X: never the FSR 4 INT8 models (non-AMD) nor FSR 4 / ML FG (AMD RDNA 3/4)
+    if (!getenv("KONGO_FSR_MODEL")) _putenv("KONGO_FSR_MODEL=fsr3");
+    kfsr::prefer_fsr3(true);
+    if (!kfsr::load(s_dev, s_vendor, !env_off("KONGO_DLSS"), !env_off("KONGO_FG"))) {
+        dlog("FSR unavailable: plain present");
+        s_fsr_want = false;
+        return;
+    }
+    s_fsr_fg = kfsr::fg_available();
+}
+static void gpu_sync(void);
+static void fsr_free_size(void) {
+    if (!s_fsr_w) return;
+    gpu_sync();
+    kfsr::destroy();
+    free_tex(&s_fsr_color);
+    free_tex(&s_fsr_depth);
+    free_tex(&s_fsr_mvec);
+    free_tex(&s_fsr_out);
+    s_fsr_w = s_fsr_h = s_fsr_rw = s_fsr_rh = 0;
+}
+
 // ---------------------------------------------------------------- swapchain
-#define SC_BUFFERS 2
+#define SC_BUFFERS 3   // array size; s_nbuf in use (3 through FSR frame generation's proxy, else 2)
+static int s_nbuf = 2;
 static IDXGISwapChain3 *s_sc;
 static ID3D12Resource *s_back[SC_BUFFERS];
 static D3D12_RESOURCE_STATES s_back_st[SC_BUFFERS];
@@ -686,7 +757,7 @@ static void client_size(int *w, int *h) {
     *h = r.bottom - r.top;
 }
 static void get_back_buffers(void) {
-    for (int i = 0; i < SC_BUFFERS; i++) {
+    for (int i = 0; i < s_nbuf; i++) {
         s_sc->GetBuffer((UINT)i, IID_PPV_ARGS(&s_back[i]));
         s_dev->CreateRenderTargetView(s_back[i], nullptr, cpu_rtv(RTV_BACK0 + i));
         s_back_st[i] = D3D12_RESOURCE_STATE_PRESENT;
@@ -710,16 +781,32 @@ static int create_swapchain(void) {
     d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     d.SampleDesc.Count = 1;
     d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    d.BufferCount = SC_BUFFERS;
     d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     d.Flags = s_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
-    IDXGISwapChain1 *sc1 = nullptr;
-    HRESULT hr = s_factory->CreateSwapChainForHwnd(s_queue, s_hwnd, &d, nullptr, nullptr, &sc1);
-    if (FAILED(hr)) return die("CreateSwapChainForHwnd failed", hr);
+    HRESULT hr = S_OK;
+    if (s_fsr_fg) {
+        // [KONGO] T075: FSR frame generation presents through its own proxy swapchain
+        s_nbuf = 3;
+        d.BufferCount = (UINT)s_nbuf;
+        IDXGISwapChain4 *s4 = kfsr::create_swapchain(s_factory, s_queue, s_hwnd, &d);
+        if (s4) {
+            hr = s4->QueryInterface(IID_PPV_ARGS(&s_sc));
+            s4->Release();
+            if (FAILED(hr)) return die("IDXGISwapChain3 unavailable (FSR proxy)", hr);
+            s_fsr_swap = s4;
+        } else s_fsr_fg = false;
+    }
+    if (!s_sc) {
+        s_nbuf = 2;
+        d.BufferCount = (UINT)s_nbuf;
+        IDXGISwapChain1 *sc1 = nullptr;
+        hr = s_factory->CreateSwapChainForHwnd(s_queue, s_hwnd, &d, nullptr, nullptr, &sc1);
+        if (FAILED(hr)) return die("CreateSwapChainForHwnd failed", hr);
+        hr = sc1->QueryInterface(IID_PPV_ARGS(&s_sc));
+        release(sc1);
+        if (FAILED(hr)) return die("IDXGISwapChain3 unavailable", hr);
+    }
     s_factory->MakeWindowAssociation(s_hwnd, DXGI_MWA_NO_ALT_ENTER);
-    hr = sc1->QueryInterface(IID_PPV_ARGS(&s_sc));
-    release(sc1);
-    if (FAILED(hr)) return die("IDXGISwapChain3 unavailable", hr);
     s_sc_w = w;
     s_sc_h = h;
     get_back_buffers();
@@ -731,8 +818,9 @@ static void track_window_size(void) {
     client_size(&w, &h);
     if (w < 1 || h < 1 || (w == s_sc_w && h == s_sc_h)) return;
     gpu_sync();
+    fsr_free_size();   // (FSR's contexts first: frame generation waits for the proxy's pending presents)
     for (int i = 0; i < SC_BUFFERS; i++) release(s_back[i]);
-    HRESULT hr = s_sc->ResizeBuffers(SC_BUFFERS, (UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM,
+    HRESULT hr = s_sc->ResizeBuffers((UINT)s_nbuf, (UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM,
                                      s_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
     if (FAILED(hr)) die("ResizeBuffers failed", hr);
     else { s_sc_w = w; s_sc_h = h; }
@@ -761,6 +849,14 @@ static int create_render_targets(void) {
                   D3D12_RESOURCE_STATE_COPY_DEST, nullptr))
         return 0;
     make_srv(&s_up, DXGI_FORMAT_R8G8B8A8_UNORM, SLOT_UP_SRV);
+    {
+        D3D12_SHADER_RESOURCE_VIEW_DESC nv = {};
+        nv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        nv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        nv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        nv.Texture2D.MipLevels = 1;
+        s_dev->CreateShaderResourceView(nullptr, &nv, cpu_srv(SLOT_HD_NULL));
+    }
 
     // Clear colour (black) and stencil (0); the full upload below then seeds VRAM and the raw mirror.
     ID3D12GraphicsCommandList *cl = cmd();
@@ -811,6 +907,7 @@ static int init_device(void) {
         char name[128];
         WideCharToMultiByte(CP_UTF8, 0, ds.Description, -1, name, sizeof name, nullptr, nullptr);
         dlog("adapter: %s", name);
+        s_vendor = ds.VendorId;
         release(ad);
     }
     if (FAILED(hr)) return die("D3D12CreateDevice failed", hr);
@@ -865,10 +962,15 @@ static void wide_free_all(void);
 static void cpres_free(void);
 static ID3D12Resource *s_rb;   // VRAM readback buffer (raw mirror, pitch 2048)
 
+static void hd_free_all(void);
+static void fu_stop(void);
 static void d3d_shutdown(void) {
     if (!s_dev) return;
     if (s_queue && s_fence) { submit(); wait_idle(); }
     s_work_pending = false;
+    fu_stop();
+    gpu_fmv_hd_shutdown();   // decoders and held pictures; the next lookup reloads the pack
+    hd_free_all();
     wide_free_all();
     cpres_free();
     for (auto &p : s_pipe) release(p);
@@ -888,6 +990,12 @@ static void d3d_shutdown(void) {
     release(s_ring);
     s_ring_map = nullptr;
     release(s_rb);
+    if (s_fsr_want) {
+        fsr_free_size();
+        kfsr::shutdown(s_fsr_swap);
+        s_fsr_swap = nullptr;
+        s_fsr_want = s_fsr_fg = false;
+    }
     for (int i = 0; i < SC_BUFFERS; i++) release(s_back[i]);
     release(s_sc);
     release(s_heap_srv);
@@ -909,8 +1017,20 @@ static int d3d_init_context(SDL_Window *win) {
     s_win = win;
     s_hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
     if (!s_hwnd) return die("no HWND for the SDL window", E_FAIL);
-    if (!init_device() || !create_root_signatures() || !create_fixed_pipelines() || !create_swapchain() ||
-        !create_render_targets()) {
+    bool ok = init_device() && (fsr_load(), true) && create_root_signatures() && create_fixed_pipelines() && create_swapchain();
+    // Scale-sized targets (VRAM colour, depth/stencil, scratch: ~0.5 GiB at 9x, ~1.5 GiB at 16x): a GPU without the
+    // memory steps the scale down instead of losing the renderer.
+    while (ok && !create_render_targets()) {
+        free_tex(&s_vram_tex);
+        free_tex(&s_raw);
+        free_tex(&s_ds);
+        free_tex(&s_scratch);
+        free_tex(&s_up);
+        if (s_scale <= 1) { ok = false; break; }
+        dlog("scale %d: render targets do not fit, trying %d", s_scale, s_scale - 1);
+        s_scale--;
+    }
+    if (!ok) {
         drain_debug_messages();
         d3d_shutdown();
         return 0;
@@ -920,6 +1040,218 @@ static int d3d_init_context(SDL_Window *win) {
          s_scale);
     return 1;
 }
+
+// ---------------------------------------------------------------- HD texture replacements (T076)
+// Native authority (as the GL renderer's s_hd_native_authority): the SW rasterizer keeps s_vram exact and the raw
+// mirror is refreshed from it; the hr image is presentation only (HD pixels never become guest words).
+static int s_hd_native;
+struct HdEntry {
+    ID3D12Resource *res;
+    uint64_t key, gen, last_use;
+    UINT64 bytes;
+    uint32_t w, h;
+};
+static HdEntry s_hd[HD_CACHE_CAP];
+static uint64_t s_hd_clock;
+static UINT64 s_hd_bytes;
+static int s_tb_hd = -1;   // HD cache entry of the open textured batch (-1 none)
+
+static UINT64 hd_budget(void) {
+    static UINT64 b = 0;
+    if (!b) {
+        const char *e = getenv("KONGO_D3D12_HD_BUDGET_MB");
+        long mb = e ? atol(e) : 0;
+        if (mb <= 0) mb = 2048;
+        b = (UINT64)mb << 20;
+    }
+    return b;
+}
+static int hd_find(uint64_t key, uint64_t gen) {
+    for (int i = 0; i < HD_CACHE_CAP; i++)
+        if (s_hd[i].res && s_hd[i].key == key && s_hd[i].gen == gen) return i;
+    return -1;
+}
+static void hd_free(int i) {
+    release(s_hd[i].res);
+    s_hd_bytes -= s_hd[i].bytes;
+    memset(&s_hd[i], 0, sizeof s_hd[i]);
+}
+// Caller guarantees the GPU is idle (shutdown).
+static void hd_free_all(void) {
+    for (int i = 0; i < HD_CACHE_CAP; i++)
+        if (s_hd[i].res) hd_free(i);
+    s_hd_bytes = 0;
+    s_tb_hd = -1;
+}
+// Pack (re)configuration: drop every replacement once recorded draws using them have run.
+static void hd_clear_cache(void) {
+    int any = 0;
+    for (int i = 0; i < HD_CACHE_CAP && !any; i++) any = s_hd[i].res != nullptr;
+    if (!any) return;
+    if (s_ready) { flush_tex_batch(); gpu_sync(); }
+    hd_free_all();
+}
+static int hd_cached(uint64_t key, uint64_t gen, uint32_t *w, uint32_t *h) {
+    int i = hd_find(key, gen);
+    if (i < 0) return 0;
+    *w = s_hd[i].w;
+    *h = s_hd[i].h;
+    return 1;
+}
+// Make room for `bytes` more and return a free entry; evicting syncs the GPU once (recorded draws may use victims),
+// so it frees down to 3/4 of the budget in one go.
+static int hd_make_room(UINT64 bytes) {
+    int free_slot = -1;
+    for (int i = 0; i < HD_CACHE_CAP && free_slot < 0; i++)
+        if (!s_hd[i].res) free_slot = i;
+    if (free_slot >= 0 && s_hd_bytes + bytes <= hd_budget()) return free_slot;
+    flush_tex_batch();
+    gpu_sync();
+    const UINT64 target = hd_budget() / 4 * 3;
+    while (free_slot < 0 || s_hd_bytes + bytes > target) {
+        int oldest = -1;
+        for (int i = 0; i < HD_CACHE_CAP; i++)
+            if (s_hd[i].res && (oldest < 0 || s_hd[i].last_use < s_hd[oldest].last_use)) oldest = i;
+        if (oldest < 0) break;
+        hd_free(oldest);
+        gpu_hd_textures_note_gl_cache(1);
+        if (free_slot < 0) free_slot = oldest;
+    }
+    return free_slot;
+}
+// The GPU copy of a replacement (cache entry index), uploading it with a full box-filtered mip chain on first use.
+static int hd_texture(const GpuHdTextureImage *im) {
+    int found = hd_find(im->cache_key, im->generation);
+    if (found >= 0) {
+        s_hd[found].last_use = ++s_hd_clock;
+        return found;
+    }
+    const uint32_t w = im->width, h = im->height;
+    if (!im->rgba || !w || !h || !im->source_width || !im->source_height || im->stride < (uint64_t)w * 4u ||
+        w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        return -1;
+    UINT16 levels = 1;
+    for (uint32_t m = w > h ? w : h; m > 1; m >>= 1) levels++;
+    D3D12_RESOURCE_DESC rd = {};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width = w;
+    rd.Height = h;
+    rd.DepthOrArraySize = 1;
+    rd.MipLevels = levels;
+    rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    rd.SampleDesc.Count = 1;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp[16];
+    UINT rows[16];
+    UINT64 row_bytes[16], total = 0;
+    s_dev->GetCopyableFootprints(&rd, 0, levels, 0, fp, rows, row_bytes, &total);
+    const UINT64 bytes = (UINT64)w * h * 4u * 4u / 3u;
+    if (bytes > hd_budget() / 2) return -1;
+    int slot = hd_make_room(bytes);
+    if (slot < 0) return -1;
+    D3D12_HEAP_PROPERTIES hp = {};
+    hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+    ID3D12Resource *res = nullptr;
+    if (FAILED(s_dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                              IID_PPV_ARGS(&res))))
+        return -1;
+    ID3D12Resource *buf = nullptr;
+    UINT64 off = 0;
+    uint8_t *map = ring_alloc(total, 512, &buf, &off);
+    if (!map) { release(res); return -1; }
+    // Level 0 from the image, each further level a 2x2 box of the previous one (edges clamp on odd sizes). The
+    // chain is built in cached host memory: the upload heap is write-combined, and reading it back for the box
+    // filter stalled the frame for hundreds of milliseconds on large replacements.
+    static std::vector<uint8_t> s_mip_a, s_mip_b;
+    const uint8_t *src = im->rgba;
+    size_t src_pitch = (size_t)im->stride;
+    for (UINT16 l = 0; l < levels; l++) {
+        const D3D12_PLACED_SUBRESOURCE_FOOTPRINT &dp = fp[l];
+        const uint32_t dw = dp.Footprint.Width, dh = dp.Footprint.Height;
+        const uint8_t *lvl = src;
+        size_t lvl_pitch = src_pitch;
+        if (l > 0) {
+            const uint32_t sw = fp[l - 1].Footprint.Width, sh = fp[l - 1].Footprint.Height;
+            std::vector<uint8_t> &out = (l & 1) ? s_mip_a : s_mip_b;
+            out.resize((size_t)dw * dh * 4);
+            for (uint32_t y = 0; y < dh; y++) {
+                const uint32_t y0 = 2 * y < sh ? 2 * y : sh - 1, y1 = 2 * y + 1 < sh ? 2 * y + 1 : sh - 1;
+                const uint8_t *r0 = src + (size_t)y0 * src_pitch, *r1 = src + (size_t)y1 * src_pitch;
+                uint8_t *d = out.data() + (size_t)y * dw * 4;
+                for (uint32_t x = 0; x < dw; x++) {
+                    const uint32_t x0 = 2 * x < sw ? 2 * x : sw - 1, x1 = 2 * x + 1 < sw ? 2 * x + 1 : sw - 1;
+                    for (int c = 0; c < 4; c++)
+                        d[x * 4 + c] =
+                            (uint8_t)((r0[x0 * 4 + c] + r0[x1 * 4 + c] + r1[x0 * 4 + c] + r1[x1 * 4 + c] + 2) >> 2);
+                }
+            }
+            lvl = out.data();
+            lvl_pitch = (size_t)dw * 4;
+        }
+        for (uint32_t y = 0; y < dh; y++)
+            memcpy(map + dp.Offset + (UINT64)y * dp.Footprint.RowPitch, lvl + y * lvl_pitch, (size_t)dw * 4);
+        src = lvl;
+        src_pitch = lvl_pitch;
+    }
+    ID3D12GraphicsCommandList *cl = cmd();
+    for (UINT16 l = 0; l < levels; l++) {
+        D3D12_TEXTURE_COPY_LOCATION dst = {}, src = {};
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.pResource = res;
+        dst.SubresourceIndex = l;
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.pResource = buf;
+        src.PlacedFootprint = fp[l];
+        src.PlacedFootprint.Offset += off;
+        cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    }
+    D3D12_RESOURCE_BARRIER b = {};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = res;
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    b.Transition.StateAfter = ST_SRV;
+    cl->ResourceBarrier(1, &b);
+    D3D12_SHADER_RESOURCE_VIEW_DESC v = {};
+    v.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    v.Texture2D.MipLevels = levels;
+    s_dev->CreateShaderResourceView(res, &v, cpu_srv(SLOT_HD0 + slot));
+    HdEntry &e = s_hd[slot];
+    e.res = res;
+    e.key = im->cache_key;
+    e.gen = im->generation;
+    e.last_use = ++s_hd_clock;
+    e.bytes = bytes;
+    e.w = w;
+    e.h = h;
+    s_hd_bytes += bytes;
+    gpu_hd_textures_note_gl_cache(0);
+    return slot;
+}
+// Pack session on/off (also before the device exists). On: the CPU VRAM takes over from the GPU image (one readback).
+// Off: the native VRAM replaces the HD presentation image before the GPU is authoritative again.
+static void hd_set_mode(int on) {
+    on = on ? 1 : 0;
+    if (on == s_hd_native) return;
+    if (s_ready) {
+        flush_cpu_upload();
+        flush_tex_batch();
+        flush_geometry();
+        if (on) ensure_cpu();
+        s_hd_native = on;
+        if (!on) {
+            s_up_nrects = 0;
+            up_add_transfer(0, 0, VRAM_W, VRAM_H);
+            flush_cpu_upload();
+        }
+        rect_clear(&s_pack_dirty);
+    }
+    s_hd_native = on;
+    s_gpu_dirty = 0;
+    dlog("HD textures: native authority %s", on ? "on" : "off");
+}
+static const GpuHdTextureBackendHooks k_hd_hooks = {hd_set_mode, hd_clear_cache, hd_cached};
 
 // ---------------------------------------------------------------- pass helpers
 static void set_viewport(ID3D12GraphicsCommandList *cl, float w, float h) {
@@ -985,6 +1317,30 @@ static void pack_flush(void) {
     int w = s_pack_dirty.x1 - s_pack_dirty.x0 + 1;
     int h = s_pack_dirty.y1 - s_pack_dirty.y0 + 1;
     rect_clear(&s_pack_dirty);
+    if (s_hd_native && s_vram) {
+        // Native authority (T076): the raw mirror takes the SW rasterizer's exact words; the hr image holds HD pixels.
+        // Recorded in order, so draws already recorded keep sampling the previous raw version.
+        const UINT pitch = (UINT)(((UINT64)w * 2 + 255) & ~255ull);
+        ID3D12Resource *buf = nullptr;
+        UINT64 off = 0;
+        uint8_t *map = ring_alloc((UINT64)pitch * h, 512, &buf, &off);
+        if (!map) return;
+        for (int row = 0; row < h; row++)
+            memcpy(map + (size_t)row * pitch, s_vram + (size_t)(y + row) * VRAM_W + x, (size_t)w * 2);
+        ID3D12GraphicsCommandList *cl = cmd();
+        to(cl, &s_raw, D3D12_RESOURCE_STATE_COPY_DEST);
+        D3D12_TEXTURE_COPY_LOCATION dst = {}, src = {};
+        D3D12_BOX box = {0, 0, 0, (UINT)w, (UINT)h, 1};
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.pResource = s_raw.res;
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.pResource = buf;
+        src.PlacedFootprint.Offset = off;
+        src.PlacedFootprint.Footprint = {DXGI_FORMAT_R16_UINT, (UINT)w, (UINT)h, 1, pitch};
+        cl->CopyTextureRegion(&dst, (UINT)x, (UINT)y, 0, &src, &box);
+        to(cl, &s_raw, ST_SRV);
+        return;
+    }
     ID3D12GraphicsCommandList *cl = cmd();
     to(cl, &s_vram_tex, ST_SRV);
     to(cl, &s_raw, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -1107,7 +1463,7 @@ static void flush_cpu_upload(void) {
 // GPU -> CPU mirror: drain batches, pack all of hr, copy the raw mirror down.
 static void ensure_cpu(void) {
     if (!s_ready || !s_gpu_dirty || !s_vram) return;
-    if (s_depth24_skip_up || psx_netplay_active()) {
+    if (s_hd_native || s_depth24_skip_up || psx_netplay_active()) {   // CPU VRAM is the authority (T076: HD pack)
         s_gpu_dirty = 0;   // RGB888 uploads are deliberately absent from the 1555 GPU mirror
         return;
     }
@@ -1233,10 +1589,19 @@ static inline void col888(uint32_t c, float out[3]) {
     out[1] = ((c >> 8) & 0xFF) / 255.0f;
     out[2] = ((c >> 16) & 0xFF) / 255.0f;
 }
+// PS1 dithering (as the GL renderer, [video] dithering 1): while GP0(E1h) bit 9 is set the 4x4 matrix is added on the
+// native VRAM grid to Gouraud polygons/lines and to texture-modulated polygons, never to flat or raw-textured prims or
+// rectangles. Eligibility rides in each vertex (geometry: +2 on the mask alpha, textured: +2 on the raw flag).
+static int s_dither_bit = 0;    // last GP0(E1h) bit 9
+static int s_prim_dither = 0;   // the geometry prim being queued is eligible
+static int s_prim_rect = 0;     // the textured prim being queued is a rectangle
+// [video] dithering 0 (off) is honoured through the setting the GL renderer stores even when it is not active; 2 (per
+// internal pixel) draws the native-grid pattern here.
+static void b_set_dither(int on) { s_dither_bit = (on && gl_renderer_dithering() != 0) ? 1 : 0; }
 static inline void push_vert(float x, float y, const float rgb[3]) {
     Vert *v = &s_vmap[s_vbase + s_vcount++];
     v->x = x; v->y = y; v->r = rgb[0]; v->g = rgb[1]; v->b = rgb[2];
-    v->a = (float)s_geo_mask;
+    v->a = (float)s_geo_mask + (s_prim_dither ? 2.0f : 0.0f);
     rect_add(&s_geo_bbox, (int)floorf(x), (int)floorf(y), (int)ceilf(x), (int)ceilf(y));
 }
 static void ensure_room(uint32_t need) {
@@ -1379,13 +1744,25 @@ static void depth24_upload_policy(void) {
 }
 static int depth24_cpu_draw_begin(void) {
     depth24_upload_policy();
-    if (!s_depth24_skip_up) return -1;
+    if (!s_depth24_skip_up && !s_hd_native) return -1;
     flush_cpu_upload();
     int previous = sw_faithful_authority();
     sw_set_faithful_authority(1);
     return previous;
 }
 static void depth24_cpu_draw_end(int previous) { sw_set_faithful_authority(previous); }
+// Textured prims under native authority (T076) rasterize on the CPU AFTER the GPU path recorded them: that path may
+// refresh the raw mirror from s_vram first, which must not already hold this prim's own pixels (GL does the same).
+static int tex_cpu_draw_before(void) {
+    if (s_hd_native) { depth24_upload_policy(); return -1; }
+    return depth24_cpu_draw_begin();
+}
+static int tex_cpu_draw_after(void) {
+    if (!s_hd_native) return -1;
+    int previous = sw_faithful_authority();
+    sw_set_faithful_authority(1);
+    return previous;
+}
 
 // ---------------------------------------------------------------- backend vtable: VRAM transfers
 static void b_fill_rect(int x, int y, int w, int h, uint16_t color) {
@@ -1422,6 +1799,7 @@ static void d3d_restage_vram_after_savestate(void) {
     s_depth24_skip_up = 0;
     up_add_transfer(0, 0, VRAM_W, VRAM_H);
     flush_cpu_upload();
+    if (s_hd_native) { s_gpu_dirty = 0; rect_clear(&s_pack_dirty); }
     if (gpu_display_is_depth24()) {
         s_depth24_skip_up = 1;
         depth24_mark_scanout_band();
@@ -1475,7 +1853,9 @@ static void b_draw_gouraud_triangle(int x0, int y0, uint16_t c0, int x1, int y1,
     col555(c0, a);
     col555(c1, b);
     col555(c2, cc);
+    s_prim_dither = s_dither_bit;
     tri3(PCX(0, x0), PCY(0, y0), a, PCX(1, x1), PCY(1, y1), b, PCX(2, x2), PCY(2, y2), cc);
+    s_prim_dither = 0;
     precise_consumed();
 }
 // Full-wide-width overlay rect (pause dim / fades) drawn straight into the active wide surface.
@@ -1550,7 +1930,9 @@ static void b_draw_shaded_line(int x0, int y0, uint16_t c0, int x1, int y1, uint
     float a[3], b[3];
     col555(c0, a);
     col555(c1, b);
+    s_prim_dither = s_dither_bit;
     line_quad(x0, y0, x1, y1, a, b);
+    s_prim_dither = 0;
 }
 
 // ---------------------------------------------------------------- textured primitives
@@ -1589,6 +1971,7 @@ static void flush_tex_batch(void) {
     cl = begin_geo_pass();
     set_vp_scissor(cl);
     cl->SetGraphicsRootDescriptorTable(1, gpu_srv(SLOT_RAW_SRV));
+    cl->SetGraphicsRootDescriptorTable(2, gpu_srv(s_tb_hd >= 0 ? SLOT_HD0 + s_tb_hd : SLOT_HD_NULL));
     D3D12_VERTEX_BUFFER_VIEW vb = {s_tbuf->GetGPUVirtualAddress(), (UINT)(TBUF_VERTS * sizeof(TexVert)),
                                    sizeof(TexVert)};
     cl->IASetVertexBuffers(0, 1, &vb);
@@ -1632,9 +2015,20 @@ static void gpu_textured_triangle(const int *xs, const int *ys, const int *us, c
     flush_pack_if_sampling(base_x, base_y, depth, clut_x, clut_y);
 
     int twx = s_tw_mask_x, twy = s_tw_mask_y, tox = s_tw_off_x, toy = s_tw_off_y;
+    // HD replacement (T076): asked before this prim reaches native VRAM (SW raster runs after this function).
+    GpuHdTextureImage hd = {};
+    int hd_slot = -1;
+    if (s_hd_native) {
+        uint32_t window = (uint32_t)(twx | (twy << 5) | (tox << 10) | (toy << 15));
+        if (gpu_hd_textures_acquire_gl_draw(texpage, clut_x, clut_y, lim, window, semi >= 0, &hd)) {
+            hd_slot = hd_texture(&hd);
+            if (hd_slot < 0) hd.alpha_mode = 0;
+            else gpu_hd_textures_note_applied();
+        }
+    }
     int isolate = (semi >= 0);
     if (s_tcount > 0 &&
-        (isolate || semi != s_tb_semi || s_mask_set != s_tb_mask || s_mask_check != s_tb_check ||
+        (isolate || hd_slot != s_tb_hd || semi != s_tb_semi || s_mask_set != s_tb_mask || s_mask_check != s_tb_check ||
          s_texfilter != s_tb_filter || twx != s_tb_twin[0] || twy != s_tb_twin[1] || tox != s_tb_twin[2] ||
          toy != s_tb_twin[3]))
         flush_tex_batch();
@@ -1645,7 +2039,9 @@ static void gpu_textured_triangle(const int *xs, const int *ys, const int *us, c
     if (s_tcount == 0) {
         s_tb_semi = semi; s_tb_mask = s_mask_set; s_tb_check = s_mask_check; s_tb_filter = s_texfilter;
         s_tb_twin[0] = twx; s_tb_twin[1] = twy; s_tb_twin[2] = tox; s_tb_twin[3] = toy;
+        s_tb_hd = hd_slot;
     }
+    const int dither = s_dither_bit && !rawtex && !s_prim_rect;
     int bx0 = xs[0], bx1 = xs[0], by0 = ys[0], by1 = ys[0];
     for (int i = 0; i < 3; i++) {
         float *vp = s_tmap[s_tbase + s_tcount + i].v;
@@ -1656,16 +2052,20 @@ static void gpu_textured_triangle(const int *xs, const int *ys, const int *us, c
         vp[4] = col[i * 3 + 0]; vp[5] = col[i * 3 + 1]; vp[6] = col[i * 3 + 2]; vp[7] = 1.0f;
         vp[8] = (float)base_x;  vp[9] = (float)base_y;
         vp[10] = (float)clut_x; vp[11] = (float)clut_y;
-        vp[12] = (float)depth;  vp[13] = (float)rawtex;
+        vp[12] = (float)depth;  vp[13] = (float)(rawtex + (dither ? 2 : 0));
         vp[14] = (float)lim[0]; vp[15] = (float)lim[1];
         vp[16] = (float)lim[2]; vp[17] = (float)lim[3];
         vp[18] = s_pq_valid ? s_pq[i] : 0.0f;
+        vp[19] = (float)hd.origin_u; vp[20] = (float)hd.origin_v;
+        vp[21] = (float)hd.source_width; vp[22] = (float)hd.source_height;
+        vp[23] = hd_slot >= 0 ? (float)hd.alpha_mode : 0.0f;
         if (xs[i] < bx0) bx0 = xs[i];
         if (xs[i] > bx1) bx1 = xs[i];
         if (ys[i] < by0) by0 = ys[i];
         if (ys[i] > by1) by1 = ys[i];
     }
     s_tcount += 3;
+    gpu_hd_textures_release_image(&hd);
     if (s_pc_valid) { bx1 += 1; by1 += 1; }
     if (bx0 < s_da_x1) bx0 = s_da_x1;
     if (by0 < s_da_y1) by0 = s_da_y1;
@@ -1682,16 +2082,18 @@ static void gpu_textured_rect(int x, int y, int w, int h, int u0, int v0, int u1
     int lim[4];
     psx_uv_rect_limits(u0, v0, u1, v1, lim);
     psx_uv_rect_mirror_offset(&u0, &v0, &u1, &v1);
+    s_prim_rect = 1;
     int xs1[3] = {x, x + w, x}, ys1[3] = {y, y, y + h};
     int us1[3] = {u0, u1, u0}, vs1[3] = {v0, v0, v1};
     gpu_textured_triangle(xs1, ys1, us1, vs1, col, tp, clut_x, clut_y, s_mod_raw, semi, lim);
     int xs2[3] = {x + w, x, x + w}, ys2[3] = {y, y + h, y + h};
     int us2[3] = {u1, u0, u1}, vs2[3] = {v0, v1, v1};
     gpu_textured_triangle(xs2, ys2, us2, vs2, col, tp, clut_x, clut_y, s_mod_raw, semi, lim);
+    s_prim_rect = 0;
 }
 static void b_draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1, int u1, int v1, int x2, int y2,
                                      int u2, int v2, uint16_t cx, uint16_t cy, uint16_t tp) {
-    int np = depth24_cpu_draw_begin();
+    int np = tex_cpu_draw_before();
     if (np >= 0) {
         sw_draw_textured_triangle(x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2, cx, cy, tp);
         depth24_cpu_draw_end(np);
@@ -1700,12 +2102,17 @@ static void b_draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int
     float mr = s_mod_r / 255.0f, mg = s_mod_g / 255.0f, mb = s_mod_b / 255.0f;
     float col[9] = {mr, mg, mb, mr, mg, mb, mr, mg, mb};
     gpu_textured_triangle(xs, ys, us, vs, col, tp, cx, cy, s_mod_raw, s_semi_en ? s_semi_mode : -1, nullptr);
+    np = tex_cpu_draw_after();
+    if (np >= 0) {
+        sw_draw_textured_triangle(x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2, cx, cy, tp);
+        depth24_cpu_draw_end(np);
+    }
     precise_consumed();
 }
 static void b_draw_shaded_textured_triangle(int x0, int y0, int u0, int v0, uint32_t c0, int x1, int y1, int u1,
                                             int v1, uint32_t c1, int x2, int y2, int u2, int v2, uint32_t c2,
                                             uint16_t cx, uint16_t cy, uint16_t tp, int raw) {
-    int np = depth24_cpu_draw_begin();
+    int np = tex_cpu_draw_before();
     if (np >= 0) {
         sw_draw_shaded_textured_triangle(x0, y0, u0, v0, c0, x1, y1, u1, v1, c1, x2, y2, u2, v2, c2, cx, cy, tp, raw);
         depth24_cpu_draw_end(np);
@@ -1716,18 +2123,27 @@ static void b_draw_shaded_textured_triangle(int x0, int y0, int u0, int v0, uint
     col888(c1, &col[3]);
     col888(c2, &col[6]);
     gpu_textured_triangle(xs, ys, us, vs, col, tp, cx, cy, raw, s_semi_en ? s_semi_mode : -1, nullptr);
+    np = tex_cpu_draw_after();
+    if (np >= 0) {
+        sw_draw_shaded_textured_triangle(x0, y0, u0, v0, c0, x1, y1, u1, v1, c1, x2, y2, u2, v2, c2, cx, cy, tp, raw);
+        depth24_cpu_draw_end(np);
+    }
     precise_consumed();
 }
 static void b_draw_textured_rect(int x, int y, int w, int h, int u, int v, uint16_t cx, uint16_t cy, uint16_t tp) {
-    int np = depth24_cpu_draw_begin();
+    int np = tex_cpu_draw_before();
     if (np >= 0) { sw_draw_textured_rect(x, y, w, h, u, v, cx, cy, tp); depth24_cpu_draw_end(np); }
     gpu_textured_rect(x, y, w, h, u, v, u + w, v + h, cx, cy, tp, s_semi_en ? s_semi_mode : -1);
+    np = tex_cpu_draw_after();
+    if (np >= 0) { sw_draw_textured_rect(x, y, w, h, u, v, cx, cy, tp); depth24_cpu_draw_end(np); }
 }
 static void b_draw_textured_rect_scaled(int x, int y, int w, int h, int u0, int v0, int u1, int v1, uint16_t cx,
                                         uint16_t cy, uint16_t tp) {
-    int np = depth24_cpu_draw_begin();
+    int np = tex_cpu_draw_before();
     if (np >= 0) { sw_draw_textured_rect_scaled(x, y, w, h, u0, v0, u1, v1, cx, cy, tp); depth24_cpu_draw_end(np); }
     gpu_textured_rect(x, y, w, h, u0, v0, u1, v1, cx, cy, tp, s_semi_en ? s_semi_mode : -1);
+    np = tex_cpu_draw_after();
+    if (np >= 0) { sw_draw_textured_rect_scaled(x, y, w, h, u0, v0, u1, v1, cx, cy, tp); depth24_cpu_draw_end(np); }
 }
 
 // VRAM->VRAM copy: copy the source hr region to scratch (resolves overlap), then blit scratch -> dest with the
@@ -1736,7 +2152,13 @@ static void b_copy_rect(int sx, int sy, int dx, int dy, int w, int h) {
     if (!s_ctx_ok || w <= 0 || h <= 0) return;
     depth24_upload_policy();
     flush_cpu_upload();
-    if (s_depth24_skip_up) sw_copy_rect(sx, sy, dx, dy, w, h);
+    if (s_hd_native) {   // native authority (T076): the exact copy, mask rules included
+        int faithful = sw_faithful_authority();
+        sw_set_faithful_authority(1);
+        sw_copy_rect(sx, sy, dx, dy, w, h);
+        sw_set_faithful_authority(faithful);
+    } else if (s_depth24_skip_up)
+        sw_copy_rect(sx, sy, dx, dy, w, h);
     flush_tex_batch();
     flush_geometry();
     if (sx + w > VRAM_W) w = VRAM_W - sx;
@@ -1761,7 +2183,7 @@ static void b_copy_rect(int sx, int sy, int dx, int dy, int w, int h) {
     blit_draw(cl, dx, dy, w, h, 1, (sx - dx) * S, (sy - dy) * S, 0);
     rect_add(&s_pack_dirty, dx, dy, dx + w - 1, dy + h - 1);
     s_gpu_dirty = 1;
-    if (s_vram && !s_depth24_skip_up) {
+    if (s_vram && !s_depth24_skip_up && !s_hd_native) {
         for (int row = 0; row < h; row++)
             for (int col = 0; col < w; col++)
                 s_vram[(dy + row) * VRAM_W + (dx + col)] = s_vram[(sy + row) * VRAM_W + (sx + col)];
@@ -1952,14 +2374,151 @@ static void osd_copy(ID3D12GraphicsCommandList *cl, ID3D12Resource *back, const 
     }
 }
 
+// [KONGO] T075: FSR's textures and contexts for the swapchain's size (render size: the window's, or 1/1.5 of it with
+// KONGO_FSR_MODE=quality). The PS1 has no depth buffer and the renderer no motion vectors: constant far depth and
+// zero motion, cleared once (as the OpenGL present's FSR/DLSS path does).
+static bool fsr_ensure(void) {
+    if (!s_fsr_want || s_fsr_broken) return false;
+    if (s_fsr_w == s_sc_w && s_fsr_h == s_sc_h) return true;
+    fsr_free_size();
+    const int w = s_sc_w, h = s_sc_h;
+    const int rw = s_fsr_quality ? (int)(w / 1.5f + 0.5f) : w, rh = s_fsr_quality ? (int)(h / 1.5f + 0.5f) : h;
+    D3D12_CLEAR_VALUE cc = {}, cd = {}, cm = {};
+    cc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    cc.Color[3] = 1.f;
+    cd.Format = DXGI_FORMAT_R32_FLOAT;
+    cd.Color[0] = 1.f;
+    cm.Format = DXGI_FORMAT_R16G16_FLOAT;
+    const D3D12_RESOURCE_STATES NPSR = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    bool ok = make_tex(&s_fsr_color, DXGI_FORMAT_B8G8R8A8_UNORM, rw, rh, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, NPSR, &cc) &&
+              make_tex(&s_fsr_depth, DXGI_FORMAT_R32_FLOAT, rw, rh, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+                       D3D12_RESOURCE_STATE_RENDER_TARGET, &cd) &&
+              make_tex(&s_fsr_mvec, DXGI_FORMAT_R16G16_FLOAT, rw, rh, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+                       D3D12_RESOURCE_STATE_RENDER_TARGET, &cm) &&
+              make_tex(&s_fsr_out, DXGI_FORMAT_R8G8B8A8_UNORM, w, h, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr);
+    if (!ok) {
+        free_tex(&s_fsr_color); free_tex(&s_fsr_depth); free_tex(&s_fsr_mvec); free_tex(&s_fsr_out);
+        s_fsr_broken = true;
+        dlog("FSR textures failed: plain present");
+        return false;
+    }
+    s_dev->CreateRenderTargetView(s_fsr_color.res, nullptr, cpu_rtv(RTV_FSR_COLOR));
+    s_dev->CreateRenderTargetView(s_fsr_depth.res, nullptr, cpu_rtv(RTV_FSR_DEPTH));
+    s_dev->CreateRenderTargetView(s_fsr_mvec.res, nullptr, cpu_rtv(RTV_FSR_MVEC));
+    make_srv(&s_fsr_out, DXGI_FORMAT_R8G8B8A8_UNORM, SLOT_FSR_OUT);
+    ID3D12GraphicsCommandList *cl = cmd();
+    const float one[4] = {1, 1, 1, 1}, zero[4] = {0, 0, 0, 0};
+    cl->ClearRenderTargetView(cpu_rtv(RTV_FSR_DEPTH), one, 0, nullptr);
+    cl->ClearRenderTargetView(cpu_rtv(RTV_FSR_MVEC), zero, 0, nullptr);
+    to(cl, &s_fsr_depth, NPSR);
+    to(cl, &s_fsr_mvec, NPSR);
+    gpu_sync();
+    kfsr::create((UINT)rw, (UINT)rh, (UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM);
+    s_fsr_w = w;
+    s_fsr_h = h;
+    s_fsr_rw = rw;
+    s_fsr_rh = rh;
+    static int logged;
+    if (logged++ < 4)
+        dlog("FSR: %dx%d -> %dx%d, AA %s, frame generation %s", rw, rh, w, h, kfsr::aa_available() ? kfsr::aa_name() : "off",
+             kfsr::fg_active() ? kfsr::fg_name() : "off");
+    if (!kfsr::aa_available() && !kfsr::fg_active()) { fsr_free_size(); s_fsr_broken = true; return false; }
+    return true;
+}
+
+// [KONGO] T075: frame generation's cadence (as kongo_d3d12.cpp's fg_policy). A frame whose image did not change (the
+// game did not flip its display, no new HD movie picture) is not presented: FG's generated frame takes its place, so a
+// 30 FPS game shows 60. FG turns itself off while the game draws ~60 new images a second (KONGO_FG_AUTO=off: always on);
+// at most one switch per 5 s, over a 64-VBlank window: turning FG off waits ~25 ms in FFX's configure, and the intros'
+// mixed 30/60 FPS made a 16-VBlank window switch every ~2 s.
+extern "C" volatile uint32_t g_kongo_display_flips, g_kongo_fmv_hd_changes;
+static bool s_fg_on = true;
+static bool fsr_fg_skip(void) {
+    static uint32_t last_flips, last_fmv;
+    static bool hist[64], skipped_last;
+    static int hn;
+    const uint32_t flips = g_kongo_display_flips, fmv = g_kongo_fmv_hd_changes;
+    const bool fresh = flips != last_flips || fmv != last_fmv;
+    last_flips = flips;
+    last_fmv = fmv;
+    hist[hn++ % 64] = fresh;
+    const bool autofg = !env_off("KONGO_FG_AUTO");
+    static int hold;   // VBlanks left before FG may switch again (each switch costs ~25 ms in FFX's configure)
+    if (hold > 0) hold--;
+    if (autofg && hn >= 64 && !hold) {
+        int n = 0;
+        for (bool v : hist) n += v;
+        // 64 VBlanks: ~32 new images at 30 FPS, 64 at 60. 2x only fits while the game is at <= ~30 FPS: above it the
+        // real + generated frames outrun the display and the proxy's Present blocks the emulation thread (~27 ms)
+        const bool want = s_fg_on ? n < 38 : n <= 34;
+        if (want != s_fg_on) {
+            s_fg_on = want;
+            hold = 300;   // 5 s
+            dlog("FSR frame generation %s (%d new images in 64 VBlanks)", s_fg_on ? "on" : "off", n);
+        }
+    }
+    const bool skip = autofg && s_fg_on && !fresh && !skipped_last;
+    skipped_last = skip;
+    return skip;
+}
+static float present_dt_ms(void) {
+    static LARGE_INTEGER freq, last;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    float dt = 16.7f;
+    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    else dt = (float)((now.QuadPart - last.QuadPart) * 1000.0 / (double)freq.QuadPart);
+    last = now;
+    return dt > 100.f ? 100.f : dt;
+}
+
 // One present: clear the back buffer, optionally draw `slot` (normalized src rect) into the letterbox `dst`, add the
 // OSD, flip.
 static void present_frame(int slot, const int dst[4], const float uv[4], int linear) {
     track_window_size();
+    const bool fsr = fsr_ensure();
+    const bool fg = fsr && kfsr::fg_active();
+    if (fg && slot >= 0 && fsr_fg_skip()) return;   // FG generates this frame
+    const float dt_ms = present_dt_ms();
     OsdItem osd[4];
     const int nosd = osd_collect(osd);
     const UINT idx = s_sc->GetCurrentBackBufferIndex();
     ID3D12GraphicsCommandList *cl = cmd();
+    // [KONGO] T075: FSR native AA / Quality: the letterboxed image at render size -> FSR -> drawn 1:1 below
+    static const float k_full_uv[4] = {0.f, 0.f, 1.f, 1.f};
+    const int full[4] = {0, 0, s_sc_w, s_sc_h};
+    bool fsr_done = false;
+    if (fsr && kfsr::aa_available() && slot >= 0 && dst[2] > dst[0] && dst[3] > dst[1]) {
+        to(cl, &s_fsr_color, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        D3D12_CPU_DESCRIPTOR_HANDLE crtv = cpu_rtv(RTV_FSR_COLOR);
+        const float black0[4] = {0, 0, 0, 1};
+        cl->ClearRenderTargetView(crtv, black0, 0, nullptr);
+        const float sx = s_fsr_rw / (float)s_sc_w, sy = s_fsr_rh / (float)s_sc_h;
+        const int rd[4] = {(int)(dst[0] * sx + 0.5f), (int)(dst[1] * sy + 0.5f), (int)(dst[2] * sx + 0.5f), (int)(dst[3] * sy + 0.5f)};
+        cl->OMSetRenderTargets(1, &crtv, FALSE, nullptr);
+        cl->SetGraphicsRootSignature(s_rs_gfx);
+        cl->SetPipelineState(s_pso_present);
+        cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        D3D12_VIEWPORT vp = {(float)rd[0], (float)rd[1], (float)(rd[2] - rd[0]), (float)(rd[3] - rd[1]), 0.f, 1.f};
+        cl->RSSetViewports(1, &vp);
+        set_scissor(cl, rd[0], rd[1], rd[2] - rd[0], rd[3] - rd[1]);
+        PresentPush pp = {{uv[0], uv[1], uv[2], uv[3]}, linear ? 1 : 0};
+        cl->SetGraphicsRoot32BitConstants(0, 5, &pp, 0);
+        cl->SetGraphicsRootDescriptorTable(1, gpu_srv(slot));
+        cl->DrawInstanced(3, 1, 0, 0);
+        to(cl, &s_fsr_color, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        fsr_done = kfsr::upscale(cl, s_fsr_color.res, s_fsr_depth.res, s_fsr_mvec.res, s_fsr_out.res, (UINT)s_fsr_rw,
+                                 (UINT)s_fsr_rh, (UINT)s_fsr_w, (UINT)s_fsr_h, dt_ms);
+        cl->SetDescriptorHeaps(1, &s_heap_srv);   // (FFX binds its own heaps)
+        if (fsr_done) {
+            to(cl, &s_fsr_out, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            slot = SLOT_FSR_OUT;
+            dst = full;
+            uv = k_full_uv;
+            linear = 0;
+        }
+    }
     D3D12_RESOURCE_BARRIER b = {};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     b.Transition.pResource = s_back[idx];
@@ -1984,6 +2543,7 @@ static void present_frame(int slot, const int dst[4], const float uv[4], int lin
         cl->SetGraphicsRootDescriptorTable(1, gpu_srv(slot));
         cl->DrawInstanced(3, 1, 0, 0);
     }
+    if (fsr_done) to(cl, &s_fsr_out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
     if (nosd) {
         b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
@@ -1994,10 +2554,15 @@ static void present_frame(int slot, const int dst[4], const float uv[4], int lin
     b.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
     cl->ResourceBarrier(1, &b);
     s_back_st[idx] = D3D12_RESOURCE_STATE_PRESENT;
+    // frame generation configure (+ prepare while on), every presented frame, before Present
+    if (fg) kfsr::frame(cl, s_fsr_swap, s_fsr_depth.res, s_fsr_mvec.res, (UINT)s_fsr_rw, (UINT)s_fsr_rh, s_fg_on && slot >= 0, dt_ms);
     host_osd_present_done();
     submit();
     UINT interval = s_present_mode_req == 1 ? 1 : 0;
     UINT flags = (s_present_mode_req == 0 && s_tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0;
+    // [KONGO] T075: through FSR frame generation's proxy, interval 0: the proxy paces the real and generated frames on
+    // its own present thread; interval 1 blocked the emulation thread ~26 ms a frame (the audio ran dry in the intros)
+    if (fg && !getenv("KONGO_FSR_SYNC1")) { interval = 0; flags = 0; }
     HRESULT hr = s_sc->Present(interval, flags);
     psx_video_telemetry_present(SUCCEEDED(hr));
     if (FAILED(hr)) {
@@ -2085,6 +2650,229 @@ static void d3d_present_cpu(const uint32_t *pixels, int src_w, int src_h, int li
     present_frame(SLOT_CPRES_SRV, rect, uv, linear);
 }
 
+// ---------------------------------------------------------------- HD movies (fmv_hd pack, T042)
+// A 24-bit frame the pack recognises (gpu_fmv_hd_lookup, same guest timeline as the GL present) is replaced by its HD
+// picture at the picture's own aspect. 4K pictures are 32 MiB, 30 per second. A plain thread takes each wanted
+// picture (pinned by gpu_fmv_hd_peek), copies it into a persistently mapped UPLOAD buffer, sends the transfer into a
+// texture through a COPY queue of its own and waits for that queue's fence; only then is the texture usable. The
+// guest thread never waits for any of it: on the direct queue the transfer cost ~11 ms inside every second present
+// (p95 frame time 24 ms instead of 17), on the copy queue it takes ~10 ms beside the guest frame (measured 2026-12-08,
+// RTX 4060 Ti). Three textures rotate: the thread writes the oldest one the presents do not sample (s_fu_drawn is
+// changed only right after a gpu_sync, so no in-flight present reads the others), and it counts as empty until its
+// copy has completed. With two, only one picture could be ahead and ~1 present in 5 showed the previous picture late.
+// Textures stay in COMMON (promoted to a shader resource by the present, decayed back). The two pictures after the one
+// shown are requested ahead; one not on the GPU yet (first of a movie, a jump) shows the original frame for a refresh
+// or two instead of stalling, as in the GL renderer.
+static SDL_Thread *s_fu_thread;
+static SDL_Mutex *s_fu_mx;
+static SDL_Condition *s_fu_cv;
+static bool s_fu_quit, s_fu_failed;
+static bool s_fu_job;                  // s_fu_img handed to the thread and not on the GPU yet
+static FmvHdImage s_fu_img;            // pinned until the thread has copied it
+static int s_fu_drawn = -1;            // texture the presents sample (never the copy target)
+#define FMV_TEX 3
+static Tex s_fu_tex[FMV_TEX];
+static int s_fu_tmovie[FMV_TEX] = {-1, -1, -1}, s_fu_tframe[FMV_TEX] = {-1, -1, -1};
+static ID3D12Resource *s_fu_buf;       // the thread's only
+static uint8_t *s_fu_map;
+static UINT64 s_fu_cap;
+static ID3D12CommandQueue *s_cq;       // COPY queue, its allocator/list/fence: the thread's only
+static ID3D12CommandAllocator *s_calloc;
+static ID3D12GraphicsCommandList *s_ccl;
+static ID3D12Fence *s_cfence;
+static UINT64 s_cfence_val;
+static HANDLE s_cfence_ev;
+
+// Thread: picture img into texture t (not sampled by any present). Returns false if it could not.
+static bool fu_upload(int t, const FmvHdImage &img) {
+    Tex *tx = &s_fu_tex[t];
+    if (tx->w != img.w || tx->h != img.h || !tx->res) {
+        free_tex(tx);
+        if (!make_tex(tx, DXGI_FORMAT_B8G8R8A8_UNORM, img.w, img.h, D3D12_RESOURCE_FLAG_NONE,
+                      D3D12_RESOURCE_STATE_COMMON, nullptr))
+            return false;
+        make_srv(tx, DXGI_FORMAT_B8G8R8A8_UNORM, SLOT_FMV_SRV0 + t);
+    }
+    const UINT pitch = (UINT)(((UINT64)img.w * 4 + 255) & ~255ull);
+    const UINT64 need = (UINT64)pitch * (UINT64)img.h;
+    if (need > s_fu_cap) {
+        release(s_fu_buf);
+        s_fu_map = nullptr;
+        s_fu_cap = 0;
+        s_fu_buf = make_buffer(need, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        void *p = nullptr;
+        if (!s_fu_buf || FAILED(s_fu_buf->Map(0, nullptr, &p)) || !p) { release(s_fu_buf); return false; }
+        s_fu_map = (uint8_t *)p;
+        s_fu_cap = need;
+    }
+    for (int y = 0; y < img.h; y++)
+        memcpy(s_fu_map + (size_t)y * pitch, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
+    if (FAILED(s_calloc->Reset()) || FAILED(s_ccl->Reset(s_calloc, nullptr))) return false;
+    D3D12_TEXTURE_COPY_LOCATION dst = {}, src = {};
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.pResource = tx->res;
+    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    src.pResource = s_fu_buf;
+    src.PlacedFootprint.Footprint = {DXGI_FORMAT_B8G8R8A8_UNORM, (UINT)img.w, (UINT)img.h, 1, pitch};
+    s_ccl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    if (FAILED(s_ccl->Close())) return false;
+    ID3D12CommandList *l = s_ccl;
+    s_cq->ExecuteCommandLists(1, &l);
+    s_cq->Signal(s_cfence, ++s_cfence_val);
+    if (s_cfence->GetCompletedValue() < s_cfence_val) {
+        s_cfence->SetEventOnCompletion(s_cfence_val, s_cfence_ev);
+        WaitForSingleObject(s_cfence_ev, INFINITE);
+    }
+    return true;
+}
+
+static int SDLCALL fu_thread_main(void *) {
+    SDL_LockMutex(s_fu_mx);
+    for (;;) {
+        while (!s_fu_quit && !s_fu_job) SDL_WaitCondition(s_fu_cv, s_fu_mx);
+        if (s_fu_quit) break;
+        const FmvHdImage img = s_fu_img;
+        int t = -1;   // the oldest texture not sampled: empty first, then another movie's, then the lowest picture
+        for (int k = 0; k < FMV_TEX; k++) {
+            if (k == s_fu_drawn) continue;
+            if (t < 0) { t = k; continue; }
+            const bool ke = s_fu_tmovie[k] != img.movie, te = s_fu_tmovie[t] != img.movie;
+            if (ke != te ? ke : s_fu_tframe[k] < s_fu_tframe[t]) t = k;
+        }
+        s_fu_tmovie[t] = s_fu_tframe[t] = -1;   // empty until its copy completes
+        SDL_UnlockMutex(s_fu_mx);
+        const bool ok = fu_upload(t, img);
+        gpu_fmv_hd_unpin(img.slot);
+        SDL_LockMutex(s_fu_mx);
+        if (ok) {
+            s_fu_tmovie[t] = img.movie;
+            s_fu_tframe[t] = img.frame;
+        }
+        s_fu_job = false;
+    }
+    if (s_fu_job) { gpu_fmv_hd_unpin(s_fu_img.slot); s_fu_job = false; }   // handed but never taken
+    SDL_UnlockMutex(s_fu_mx);
+    return 0;
+}
+
+static bool fu_start(void) {
+    if (s_fu_thread) return true;
+    if (s_fu_failed) return false;
+    s_fu_failed = true;
+    D3D12_COMMAND_QUEUE_DESC qd = {};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_COPY;
+    if (FAILED(s_dev->CreateCommandQueue(&qd, IID_PPV_ARGS(&s_cq))) ||
+        FAILED(s_dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&s_calloc))) ||
+        FAILED(s_dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, s_calloc, nullptr, IID_PPV_ARGS(&s_ccl))) ||
+        FAILED(s_dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&s_cfence))) ||
+        !(s_cfence_ev = CreateEventW(nullptr, FALSE, FALSE, nullptr))) {
+        dlog("HD movies: copy queue unavailable");
+        return false;
+    }
+    s_ccl->Close();
+    s_fu_mx = SDL_CreateMutex();
+    s_fu_cv = SDL_CreateCondition();
+    if (s_fu_mx && s_fu_cv) s_fu_thread = SDL_CreateThread(fu_thread_main, "fmv-hd-upload-d3d12", nullptr);
+    if (!s_fu_thread) {
+        if (s_fu_mx) SDL_DestroyMutex(s_fu_mx);
+        if (s_fu_cv) SDL_DestroyCondition(s_fu_cv);
+        s_fu_mx = nullptr;
+        s_fu_cv = nullptr;
+        return false;
+    }
+    s_fu_failed = false;
+    return true;
+}
+
+// Direct queue idle (shutdown). Joining the thread also waits for its last copy.
+static void fu_stop(void) {
+    if (s_fu_thread) {
+        SDL_LockMutex(s_fu_mx);
+        s_fu_quit = true;
+        SDL_SignalCondition(s_fu_cv);
+        SDL_UnlockMutex(s_fu_mx);
+        SDL_WaitThread(s_fu_thread, nullptr);
+        SDL_DestroyMutex(s_fu_mx);
+        SDL_DestroyCondition(s_fu_cv);
+    }
+    s_fu_thread = nullptr;
+    s_fu_mx = nullptr;
+    s_fu_cv = nullptr;
+    s_fu_quit = s_fu_failed = s_fu_job = false;
+    for (int k = 0; k < FMV_TEX; k++) {
+        free_tex(&s_fu_tex[k]);
+        s_fu_tmovie[k] = s_fu_tframe[k] = -1;
+    }
+    s_fu_drawn = -1;
+    release(s_fu_buf);
+    s_fu_map = nullptr;
+    s_fu_cap = 0;
+    release(s_ccl);
+    release(s_calloc);
+    release(s_cq);
+    release(s_cfence);
+    s_cfence_val = 0;
+    if (s_cfence_ev) { CloseHandle(s_cfence_ev); s_cfence_ev = nullptr; }
+}
+
+// Mutex held. The texture holding this picture; else the one holding the latest picture up to 2 before it (the next
+// one was not ready in time: shown a refresh late); else -1.
+static int fu_texture(const FmvHdImage *hd) {
+    int prev = -1;
+    for (int t = 0; t < FMV_TEX; t++) {
+        if (!s_fu_tex[t].res || s_fu_tmovie[t] != hd->movie || s_fu_tex[t].w != hd->w || s_fu_tex[t].h != hd->h)
+            continue;
+        if (s_fu_tframe[t] == hd->frame) return t;
+        if (s_fu_tframe[t] < hd->frame && hd->frame - s_fu_tframe[t] <= 2 &&
+            (prev < 0 || s_fu_tframe[t] > s_fu_tframe[prev]))
+            prev = t;
+    }
+    return prev;
+}
+
+// Mutex held. Hand the first of pictures want..want+ahead that is not on the GPU to the thread, unless it is busy.
+static void fu_request(int movie, int want, int ahead) {
+    if (s_fu_job) return;
+    for (int f = want; f <= want + ahead; f++) {
+        bool have = false;
+        for (int t = 0; t < FMV_TEX; t++)
+            if (s_fu_tmovie[t] == movie && s_fu_tframe[t] == f) have = true;
+        if (have) continue;
+        FmvHdImage next;
+        if (!gpu_fmv_hd_peek(movie, f, &next)) return;   // pinned
+        s_fu_img = next;
+        s_fu_job = true;
+        SDL_SignalCondition(s_fu_cv);
+        return;
+    }
+}
+
+static int d3d_present_fmv_hd(const uint32_t *pixels, int src_w, int src_h, int force_4_3,
+                              const FmvHdTimeline *timeline) {
+    (void)force_4_3;   // the HD picture keeps its own aspect (the pack's), as in the GL renderer
+    if (!s_ctx_ok || !pixels || !timeline || src_w <= 0 || src_h <= 0) return 0;
+    FmvHdImage hd;
+    if (!gpu_fmv_hd_lookup(pixels, src_w, src_h, 0, *timeline, &hd)) return 0;
+    if (!fu_start()) return 0;
+    flush_tex_batch();
+    flush_geometry();
+    gpu_sync();   // no present samples an FMV texture any more: s_fu_drawn may change
+    SDL_LockMutex(s_fu_mx);
+    fu_request(hd.movie, hd.frame, 0);
+    const int t = fu_texture(&hd);
+    if (t >= 0) s_fu_drawn = t;
+    SDL_UnlockMutex(s_fu_mx);
+    if (t < 0) return 0;   // not on the GPU yet: the original frame meanwhile
+    int rect[4];
+    letterbox(s_sc_w, s_sc_h, hd.w, hd.h, rect);
+    const float uv[4] = {0.5f / hd.w, 0.5f / hd.h, 1.0f - 0.5f / hd.w, 1.0f - 0.5f / hd.h};
+    present_frame(SLOT_FMV_SRV0 + t, rect, uv, 1);
+    SDL_LockMutex(s_fu_mx);
+    fu_request(hd.movie, hd.frame + 1, 1);   // the next two pictures, ahead
+    SDL_UnlockMutex(s_fu_mx);
+    return 1;
+}
+
 static int d3d_present_wide(int disp_x, int disp_y, int disp_h, int linear) {
     if (!s_ctx_ok || !s_ready || s_wide_w <= 0) return 0;
     int i = -1;
@@ -2134,6 +2922,7 @@ static const GrD3D12Api k_api = {
     d3d_restage_vram_after_savestate,
     d3d_set_present_mode,
     d3d_set_display_aspect,
+    d3d_present_fmv_hd,
 };
 
 // The table is filled and published before main() runs (this file is linked straight into the executable).
@@ -2152,6 +2941,7 @@ static struct Register {
         b.set_color_modulation = b_set_color_modulation;
         b.set_precise_triangle = b_set_precise_triangle;
         b.set_perspective_triangle = b_set_perspective_triangle;
+        b.set_dither = b_set_dither;
         b.fill_rect = b_fill_rect;
         b.copy_rect = b_copy_rect;
         b.draw_flat_triangle = b_draw_flat_triangle;
@@ -2181,5 +2971,6 @@ static struct Register {
         b.render_wide_display = b_render_wide_display;
         b.display_mode_changed = depth24_upload_policy;
         gr_d3d12_api = &k_api;
+        gpu_hd_textures_set_backend_hooks(&k_hd_hooks);   // T076
     }
 } s_register;

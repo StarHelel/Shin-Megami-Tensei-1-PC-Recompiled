@@ -18,6 +18,8 @@ class GuardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             touch(os.path.join(d, "SMT1.exe"))
             touch(os.path.join(d, "tools", "install_run.ps1"))
+            touch(os.path.join(d, "tools", "disc", "xdelta.py"))  # source folders named like data folders
+            touch(os.path.join(d, "tools", "textures", "make_pack.py"))
             self.assertEqual(package_guard.scan(d), [])
 
     def test_refuses_derived(self):
@@ -26,8 +28,9 @@ class GuardTest(unittest.TestCase):
             touch(os.path.join(d, "port", "Kongo", "generated", "SLPS_031.70_full_00.c"))
             touch(os.path.join(d, "x", "OP01.STR"))
             touch(os.path.join(d, "x", "SLPS_031.70_dispatch.c"))
+            touch(os.path.join(d, "tools", "disc", "smt1_en.bin"))  # a derived file inside tools/ is still refused
             bad = package_guard.scan(d)
-            self.assertEqual(len(bad), 4)
+            self.assertEqual(len(bad), 5)
 
 
 if __name__ == "__main__":

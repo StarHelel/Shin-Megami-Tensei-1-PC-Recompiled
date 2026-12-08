@@ -6,6 +6,8 @@
 param([Parameter(Mandatory = $true)][string]$Disc, [string]$Patch = '', [switch]$NoTextures)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# any error nobody expected still reaches the launcher as a reason (@@FAIL), not just a bare exit code
+trap { Write-Output "@@FAIL Erro inesperado: $($_.Exception.Message)"; exit 1 }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -15,6 +17,9 @@ $profile = Get-Content -Raw -Encoding UTF8 "$root\games\smt1\profile.json" | Con
 New-Item -ItemType Directory -Force "$root\build" | Out-Null
 function Fail([string]$why) { Write-Output "@@FAIL $why"; exit 1 }
 function Run([string]$exe, [string[]]$a) {
+    # Windows PowerShell 5.1 turns a program's stderr lines (git's "Cloning into...", cmake/ninja progress) into
+    # errors under 'Stop' and would end the install mid-step: here only the exit code decides
+    $ErrorActionPreference = 'Continue'
     Write-Output "> $exe $($a -join ' ')"
     & $exe @a 2>&1 | ForEach-Object { "$_" }
     if ($LASTEXITCODE -ne 0) { Fail "$([IO.Path]::GetFileName($exe)) terminou com erro $LASTEXITCODE" }
@@ -39,13 +44,25 @@ if (-not $Patch) { Fail "Não achei o patch de tradução inglesa ($($profile.tr
 $psha = (Get-FileHash -Algorithm SHA1 $Patch).Hash.ToLower()
 if ($psha -ne $profile.translation.patch_sha1) { Fail "O patch '$Patch' não é a tradução inglesa v1.1 esperada (SHA-1 $psha)." }
 Write-Output "ok: disco e patch conferem"
+# space: PSXRecomp + toolchain (~2 GB), the program (~1 GB), 4K textures (~3 GB) plus their work files while they are made
+$needGB = if (Test-Path "$root\textures\SLPS-03170\replacements") { 4 } else { 20 }
+$freeGB = Get-FreeGB $root
+if ($freeGB -lt $needGB) { Fail "Pouco espaço livre no disco da pasta do Kongo: $freeGB GB; a instalação precisa de uns $needGB GB." }
+Write-Output "ok: $freeGB GB livres"
+# the AI upscaler (Real-ESRGAN) runs on Vulkan; without it the textures step would fail after the long build
+if (-not $NoTextures -and -not (Test-Vulkan)) {
+    Fail 'A placa de vídeo não tem Vulkan (vulkan-1.dll ausente): atualize o driver da placa de vídeo e rode a instalação de novo.'
+}
 
 # ---- 1. tools the installer itself needs (Python, Git)
 Write-Output '@@STEP tools'
 foreach ($w in $deps.winget) {
     if (Test-Tool $w.check) { Write-Output "ok: $($w.id)"; continue }
     Install-Tool $w
-    if (-not (Test-Tool $w.check)) { Fail "$($w.id) foi instalado mas não foi encontrado; reinicie o Windows e rode a instalação de novo." }
+    if (-not (Test-Tool $w.check)) {
+        if ($w.check -eq 'python') { Fail 'Python 3.11 ou mais novo não encontrado (um Python mais antigo não serve). Reinicie o Windows e rode a instalação de novo.' }
+        Fail "$($w.id) foi instalado mas não foi encontrado; reinicie o Windows e rode a instalação de novo."
+    }
 }
 $python = Get-PythonExe
 
@@ -82,6 +99,11 @@ Run $python @('-I', "$root\tools\upstream\patch_hd_texture_budget.py", "$root\th
 Run $python @('-I', "$root\tools\upstream\patch_d3d12_present.py", "$root\third_party\psxrecomp")
 Run $python @('-I', "$root\tools\upstream\patch_fmv_hd_4k.py", "$root\third_party\psxrecomp")
 Run $python @('-I', "$root\tools\upstream\patch_d3d12_renderer.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_d3d12_hd_textures.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_d3d12_fmv_hd.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_d3d12_scale.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_msvc_abi.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_hd_savestate_texupload.py", "$root\third_party\psxrecomp")
 # fmt 9.1 (bundled by PSXRecomp) rejects its own format strings as consteval under clang 22: [KONGO] T011
 $env:CXXFLAGS = '-DFMT_CONSTEVAL='
 

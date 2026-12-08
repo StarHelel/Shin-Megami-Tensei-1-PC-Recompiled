@@ -40,8 +40,19 @@ bool g_aa, g_fg;
 ffxContext up_ctx, fg_ctx, sc_ctx;
 uint64_t frame_id;
 bool reset_next = true;
-UINT ctx_w, ctx_h;
+UINT ctx_w, ctx_h;          // output (display) size
+UINT ctx_rw, ctx_rh;        // render size (upscaler input, depth/motion)
 char aa_label[64] = "off", fg_label[64] = "off";
+bool g_prefer3;                          // T075: FSR 3.1.x providers only
+uint64_t ov_up, ov_fg, ov_sc;            // their version ids (0: FFX decides)
+// Chains an ffxOverrideVersion after `h` when `id` is set.
+void chain_override(ffxApiHeader *h, ffxOverrideVersion *o, uint64_t id) {
+    if (!id) return;
+    o->header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
+    o->header.pNext = h->pNext;
+    o->versionId = id;
+    h->pNext = &o->header;
+}
 
 // ---- unlocking the support checks ----
 struct Section { uint8_t *p; size_t n; };
@@ -167,6 +178,8 @@ void configure_fg(IDXGISwapChain4 *swap, bool enabled) {
 IDXGISwapChain4 *g_swap;  // the proxy, for destroy()
 }  // namespace
 
+void prefer_fsr3(bool on) { g_prefer3 = on; }
+
 bool load(ID3D12Device *dev, unsigned vendor_id, bool want_aa, bool want_fg) {
     g_dev = dev;
     wchar_t dir[MAX_PATH], path[MAX_PATH + 64];
@@ -212,13 +225,14 @@ bool load(ID3D12Device *dev, unsigned vendor_id, bool want_aa, bool want_fg) {
     gd.debugLevel = FFX_API_CONFIGURE_GLOBALDEBUG_LEVEL_WARNINGS;
     p_configure(nullptr, &gd.header);
     // versions FFX offers on this GPU (after the unlocking)
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 3; k++) {
         if (!(k ? want_fg : want_aa)) continue;
         uint64_t cnt = 8, ids[8];
         const char *names[8];
         ffxQueryDescGetVersions q{};
         q.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
-        q.createDescType = k ? FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION : FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
+        q.createDescType = k == 2 ? FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_FOR_HWND_DX12
+                         : k ? FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION : FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
         q.device = dev;
         q.outputCount = &cnt;
         q.versionIds = ids;
@@ -229,8 +243,15 @@ bool load(ID3D12Device *dev, unsigned vendor_id, bool want_aa, bool want_fg) {
             strncat(list, names[i], sizeof list - strlen(list) - 3);
             if (i + 1 < cnt) strcat(list, ", ");
         }
-        LOG("FSR %s versions here: %s\n", k ? "frame generation" : "upscaler", cnt ? list : "none");
-        if (!cnt) { if (k) want_fg = false; else want_aa = false; }
+        LOG("FSR %s versions here: %s\n", k == 2 ? "frame generation swapchain" : k ? "frame generation" : "upscaler",
+            cnt ? list : "none");
+        if (g_prefer3) {
+            uint64_t &ov = k == 2 ? ov_sc : k ? ov_fg : ov_up;
+            for (uint64_t i = 0; i < cnt && i < 8; i++)
+                if (names[i] && names[i][0] == '3' && names[i][1] == '.') { ov = ids[i]; break; }
+            if (!ov && cnt) LOG("FSR 3.1 not offered for the %s: FFX picks\n", k == 2 ? "FG swapchain" : k ? "frame generation" : "upscaler");
+        }
+        if (!cnt && k < 2) { if (k) want_fg = false; else want_aa = false; }
     }
     g_aa = want_aa;
     g_fg = want_fg;
@@ -256,6 +277,8 @@ IDXGISwapChain4 *create_swapchain(IDXGIFactory *factory, ID3D12CommandQueue *que
     v.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_VERSION_DX12;
     v.version = FFX_FRAMEGENERATION_SWAPCHAIN_DX12_VERSION;
     d.header.pNext = &v.header;
+    ffxOverrideVersion ov{};
+    chain_override(&d.header, &ov, ov_sc);
     const ffxReturnCode_t rc = p_create(&sc_ctx, &d.header, nullptr);
     if (rc != FFX_API_RETURN_OK || !swap) {
         LOG("FSR frame generation swapchain failed: %u\n", rc);
@@ -269,7 +292,7 @@ IDXGISwapChain4 *create_swapchain(IDXGIFactory *factory, ID3D12CommandQueue *que
 }
 
 namespace {
-ffxReturnCode_t create_upscaler(ffxContext *ctx, UINT w, UINT h) {
+ffxReturnCode_t create_upscaler(ffxContext *ctx, UINT w, UINT h, UINT rw = 0, UINT rh = 0) {
     ffxCreateBackendDX12Desc be{};
     be.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
     be.device = g_dev;
@@ -281,12 +304,15 @@ ffxReturnCode_t create_upscaler(ffxContext *ctx, UINT w, UINT h) {
     d.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
     d.header.pNext = &be.header;
     d.flags = FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE;
-    d.maxRenderSize = {w, h};
+    d.maxRenderSize = {rw ? rw : w, rh ? rh : h};
     d.maxUpscaleSize = {w, h};
     d.fpMessage = ffx_message;
+    ffxOverrideVersion ov{};
+    chain_override(&d.header, &ov, ov_up);
     return p_create(ctx, &d.header, nullptr);
 }
-ffxReturnCode_t create_framegen(ffxContext *ctx, UINT w, UINT h) {
+ffxReturnCode_t create_framegen(ffxContext *ctx, UINT w, UINT h, UINT rw = 0, UINT rh = 0,
+                                DXGI_FORMAT fmt = DXGI_FORMAT_R8G8B8A8_UNORM) {
     ffxCreateBackendDX12Desc be{};
     be.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
     be.device = g_dev;
@@ -299,8 +325,11 @@ ffxReturnCode_t create_framegen(ffxContext *ctx, UINT w, UINT h) {
     d.header.pNext = &be.header;
     d.flags = 0;
     d.displaySize = {w, h};
-    d.maxRenderSize = {w, h};
-    d.backBufferFormat = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+    d.maxRenderSize = {rw ? rw : w, rh ? rh : h};
+    d.backBufferFormat = fmt == DXGI_FORMAT_B8G8R8A8_UNORM ? FFX_API_SURFACE_FORMAT_B8G8R8A8_UNORM
+                                                           : FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+    ffxOverrideVersion ov{};
+    chain_override(&d.header, &ov, ov_fg);
     return p_create(ctx, &d.header, nullptr);
 }
 }  // namespace
@@ -317,13 +346,17 @@ void warm_up() {
     LOG("FSR: contexts warmed up in %lu ms\n", GetTickCount() - t0);
 }
 
-bool create(UINT w, UINT h) {
+bool create(UINT w, UINT h) { return create(w, h, w, h, DXGI_FORMAT_R8G8B8A8_UNORM); }
+
+bool create(UINT rw, UINT rh, UINT w, UINT h, DXGI_FORMAT fmt) {
     ctx_w = w;
     ctx_h = h;
+    ctx_rw = rw;
+    ctx_rh = rh;
     reset_next = true;
     const DWORD t0 = GetTickCount();
     if (g_aa && !up_ctx) {
-        const ffxReturnCode_t rc = create_upscaler(&up_ctx, w, h);
+        const ffxReturnCode_t rc = create_upscaler(&up_ctx, w, h, rw, rh);
         if (rc != FFX_API_RETURN_OK) { LOG("FSR upscaler context failed: %u\n", rc); up_ctx = nullptr; g_aa = false; }
         else {
             const char *v_name = provider_name(&up_ctx);
@@ -332,11 +365,11 @@ bool create(UINT w, UINT h) {
         }
     }
     if (g_fg && sc_ctx && !fg_ctx) {
-        const ffxReturnCode_t rc = create_framegen(&fg_ctx, w, h);
+        const ffxReturnCode_t rc = create_framegen(&fg_ctx, w, h, rw, rh, fmt);
         if (rc != FFX_API_RETURN_OK) { LOG("FSR frame generation context failed: %u\n", rc); fg_ctx = nullptr; }
         else snprintf(fg_label, sizeof fg_label, "FSR FG %s", provider_name(&fg_ctx));
     }
-    LOG("FSR: contexts for %ux%u in %lu ms\n", w, h, GetTickCount() - t0);
+    LOG("FSR: contexts for %ux%u -> %ux%u in %lu ms\n", rw, rh, w, h, GetTickCount() - t0);
     return true;
 }
 
@@ -351,6 +384,11 @@ void destroy() {
 
 bool upscale(ID3D12GraphicsCommandList *cl, ID3D12Resource *color, ID3D12Resource *depth, ID3D12Resource *mvec,
              ID3D12Resource *out, UINT w, UINT h, float dt_ms) {
+    return upscale(cl, color, depth, mvec, out, w, h, w, h, dt_ms);
+}
+
+bool upscale(ID3D12GraphicsCommandList *cl, ID3D12Resource *color, ID3D12Resource *depth, ID3D12Resource *mvec,
+             ID3D12Resource *out, UINT rw, UINT rh, UINT w, UINT h, float dt_ms) {
     if (!up_ctx) return false;
     ffxDispatchDescUpscale d{};
     d.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
@@ -361,7 +399,7 @@ bool upscale(ID3D12GraphicsCommandList *cl, ID3D12Resource *color, ID3D12Resourc
     d.output = ffxApiGetResourceDX12(out, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
     d.jitterOffset = {0, 0};
     d.motionVectorScale = {1, 1};
-    d.renderSize = {w, h};
+    d.renderSize = {rw, rh};
     d.upscaleSize = {w, h};
     d.enableSharpening = false;
     d.frameTimeDelta = dt_ms;

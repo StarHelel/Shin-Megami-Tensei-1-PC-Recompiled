@@ -16,8 +16,10 @@ GENERATED_PREFIX = "slps_031.70_"  # recompiled game C
 def scan(root):
     bad = []
     for d, dirs, files in os.walk(root):
+        # tools/disc, tools/textures...: Kongo's own source folders share those names; files there are still checked
+        in_tools = os.path.relpath(d, root).replace(os.sep, "/").split("/")[0].lower() == "tools"
         for x in list(dirs):
-            if x.lower() in BAD_DIRS:
+            if x.lower() in BAD_DIRS and not in_tools:
                 bad.append(os.path.join(d, x) + os.sep)
                 dirs.remove(x)
         for f in files:
