@@ -72,6 +72,15 @@ static const char *const k_tr[][3] = {
     {"Ocidental (✕ / A confirma)", "Western (✕ / A confirms)", "Occidental (✕ / A confirma)"},
     {"Volume", "Volume", "Volumen"},
     {"Áudio de alta qualidade", "High-quality audio", "Audio de alta calidad"},
+    {"Música de batalha", "Battle music", "Música de batalla"},
+    {"Remix de Tonica \u2605GF\u2605", "Remix by Tonica \u2605GF\u2605", "Remix de Tonica \u2605GF\u2605"},
+    {"Original", "Original", "Original"},
+    {"Combates comuns. Remix: \"Shin Megami Tensei I - Battle Theme [Remix]\", de Tonica \u2605GF\u2605 "
+     "(youtu.be/rZcbfJxa5Us).",
+     "Common battles. Remix: \"Shin Megami Tensei I - Battle Theme [Remix]\" by Tonica \u2605GF\u2605 "
+     "(youtu.be/rZcbfJxa5Us).",
+     "Combates comunes. Remix: \"Shin Megami Tensei I - Battle Theme [Remix]\", de Tonica \u2605GF\u2605 "
+     "(youtu.be/rZcbfJxa5Us)."},
     {"Disco do jogo (.cue ou .bin)", "Game disc (.cue or .bin)", "Disco del juego (.cue o .bin)"},
     {"Escolher...", "Browse...", "Elegir..."},
     {"Instalar", "Install", "Instalar"},
@@ -107,11 +116,11 @@ static const char *const k_tr[][3] = {
     {"Pronto. Ajustes em kongo.ini", "Ready. Settings in kongo.ini", "Listo. Ajustes en kongo.ini"},
     {"Não foi possível abrir o jogo.", "Could not start the game.", "No se pudo abrir el juego."},
     {"Não inclui arquivos do jogo: use somente a sua própria cópia. Projeto de fãs gratuito, sem relação com Atlus, "
-     "SEGA ou Sony. Tradução inglesa: Tom, Fothsid e FlashPV. Base: PSXRecomp (PolyForm Noncommercial).",
+     "SEGA ou Sony. Tradução inglesa: Tom, Fothsid e FlashPV. Remix da música de batalha: Tonica \u2605GF\u2605. Base: PSXRecomp (PolyForm Noncommercial).",
      "Includes no game files: use only your own copy. Free fan project, not affiliated with Atlus, SEGA or Sony. "
-     "English translation: Tom, Fothsid and FlashPV. Base: PSXRecomp (PolyForm Noncommercial).",
+     "English translation: Tom, Fothsid and FlashPV. Battle music remix: Tonica \u2605GF\u2605. Base: PSXRecomp (PolyForm Noncommercial).",
      "No incluye archivos del juego: usa solo tu propia copia. Proyecto de fans gratuito, sin relación con Atlus, SEGA "
-     "ni Sony. Traducción inglesa: Tom, Fothsid y FlashPV. Base: PSXRecomp (PolyForm Noncommercial)."},
+     "ni Sony. Traducción inglesa: Tom, Fothsid y FlashPV. Remix de la música de batalla: Tonica \u2605GF\u2605. Base: PSXRecomp (PolyForm Noncommercial)."},
     {"Igual à tela", "Match the screen", "Igual que la pantalla"},
     {"Suave (bilinear)", "Smooth (bilinear)", "Suave (bilineal)"},
     {"Nítida (original)", "Sharp (original)", "Nítida (original)"},
@@ -155,6 +164,7 @@ struct Cfg {
     int api = 1, fg = 1;  // T050: DirectX 12 presentation, DLSS Frame Generation 2x
     int reflex = 1;       // 0 off, 1 on, 2 on + boost
     int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
+    int battle_remix = 1;  // T071: 0 original battle music, 1 remix
     std::string disc;
 };
 static Cfg g;
@@ -191,7 +201,7 @@ static void load() {
         pick("texture_filtering", g.texfilter, k_tex_ini, 3);
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
-        num("pgxp", g.pgxp); num("confirm_west", g.confirm_west); num("volume", g.volume); num("spu_hq", g.spu_hq); num("stick_deadzone", g.stick_dz);
+        num("pgxp", g.pgxp); num("confirm_west", g.confirm_west); num("volume", g.volume); num("spu_hq", g.spu_hq); num("stick_deadzone", g.stick_dz); num("battle_remix", g.battle_remix);
         if (!strcmp(k, "disc")) g.disc = v;
     }
     fclose(f);
@@ -205,8 +215,9 @@ static bool save() {
     fprintf(f, "launcher_lang=%s\ninternal_resolution=%s\nwindow=%s\nfullscreen=%d\nfps60=%d\nvsync=%d\ndlss=%s\n",
             langs[g.lang], k_res_ini[g.res], k_wins[g.win], g.fullscreen, g.fps60, g.vsync, k_dlss_ini[g.dlss]);
     fprintf(f, "present_api=%s\nframe_generation=%d\nreflex=%s\n", k_api_ini[g.api], g.fg, k_reflex_ini[g.reflex]);
-    fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\ndisc=%s\n",
-            g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz, g.disc.c_str());
+    fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\nbattle_remix=%d\ndisc=%s\n",
+            g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz,
+            g.battle_remix, g.disc.c_str());
     fclose(f);
     return true;
 }
@@ -448,6 +459,7 @@ static bool launch() {
     SetEnvironmentVariableA("KONGO_DLSS_PRESET", "K");
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
+    SetEnvironmentVariableA("KONGO_BATTLE_MUSIC", g.battle_remix ? "remix" : "original");
     std::string dir = exe.substr(0, exe.find_last_of('\\'));
     write_confirm_layout(dir);
     write_mod_state(dir);
@@ -554,7 +566,13 @@ static void tab_audio() {
     bool hq = g.spu_hq;
     ImGui::Checkbox(T("Áudio de alta qualidade"), &hq);
     g.spu_hq = hq;
+    const char *bm[] = {T("Original"), T("Remix de Tonica \u2605GF\u2605")};
+    ImGui::Combo(T("Música de batalha"), &g.battle_remix, bm, 2);
     ImGui::PopItemWidth();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("%s", T("Combates comuns. Remix: \"Shin Megami Tensei I - Battle Theme [Remix]\", de Tonica \u2605GF\u2605 "
+                                "(youtu.be/rZcbfJxa5Us)."));
+    ImGui::PopTextWrapPos();
 }
 static void tab_install() {
     ImGui::PushTextWrapPos(0);
@@ -657,7 +675,7 @@ int main(int argc, char **argv) {
     SDL_SetWindowSize(win, (int)(980 * g_scale), (int)(700 * g_scale));
     SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     if (!shot) SDL_ShowWindow(win);
-    static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2000, 0x206F, 0x25A0, 0x25FF, 0x2700, 0x27BF, 0};
+    static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2000, 0x206F, 0x25A0, 0x25FF, 0x2600, 0x26FF, 0x2700, 0x27BF, 0};
     ImFontConfig fc;
     if (!io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 17.0f * g_scale, &fc, ranges)) io.Fonts->AddFontDefault();
     fc.MergeMode = true;  // (○ ✕ for the confirm-button choice)
@@ -736,7 +754,7 @@ int main(int argc, char **argv) {
         ImGui::Separator();
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("%s", T("Não inclui arquivos do jogo: use somente a sua própria cópia. Projeto de fãs gratuito, sem relação com Atlus, "
-                                    "SEGA ou Sony. Tradução inglesa: Tom, Fothsid e FlashPV. Base: PSXRecomp (PolyForm Noncommercial)."));
+                                    "SEGA ou Sony. Tradução inglesa: Tom, Fothsid e FlashPV. Remix da música de batalha: Tonica \u2605GF\u2605. Base: PSXRecomp (PolyForm Noncommercial)."));
         ImGui::PopTextWrapPos();
         if (!have_exe) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "%s", T("O jogo ainda não está instalado: abra a aba Instalação."));
         else ImGui::TextDisabled("%s", g_status.empty() ? T("Pronto. Ajustes em kongo.ini") : g_status.c_str());

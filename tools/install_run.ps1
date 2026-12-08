@@ -115,6 +115,8 @@ if (-not $NoTextures -and (Test-Path "$root\tools\textures\make_pack.py")) {
     Write-Output '@@STEP textures'
     Run $python @('-I', "$root\tools\textures\make_pack.py", $root)
 }
+# battle music remix (T071): music\battle_remix.mp3 -> build-release\music\battle_remix.kbgm (skipped without it)
+Run $python @('-I', "$root\tools\music\make_music.py", $root)
 
 # ---- 6. DLSS (only on NVIDIA RTX): the user's local SDK first (C:\DLSS), else NVIDIA's download
 Write-Output '@@STEP dlss'

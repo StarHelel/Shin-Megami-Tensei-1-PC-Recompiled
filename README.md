@@ -7,6 +7,14 @@ O texto é trocado para **inglês** automaticamente na instalação (tradução 
 Projeto de fãs **gratuito**, sem relação com Atlus, SEGA ou Sony. **Não inclui nenhum arquivo do jogo**: você usa o
 seu próprio disco.
 
+## Créditos
+
+- Tradução inglesa (v1.1): Tom, Fothsid e FlashPV.
+- Remix da música de batalha (combates comuns): **Tonica ★GF★** —
+  ["Shin Megami Tensei I - Battle Theme [Remix]"](https://youtu.be/rZcbfJxa5Us). No launcher (aba Áudio → Música de
+  batalha) dá para voltar à música original.
+- Base: [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp) (PolyForm Noncommercial).
+
 ## Como instalar
 
 1. Tenha o `.cue`/`.bin` do seu disco e o patch `ShinMegamiTenseiPS1_English_v1.1.xdelta` na mesma pasta (ou numa

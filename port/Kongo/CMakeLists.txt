@@ -59,6 +59,7 @@ psxrecomp_add_game_runtime(psx-runtime
     # [KONGO] title code: 60 FPS hooks (T021); DirectX 12 presentation with DLAA + DLSS Frame Generation (T050)
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_fps.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_battle_ui.c"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_bgm.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_d3d12.cpp"
     # CODEGEN_SETUP_SOURCES -- add with recomp-ui / wizard later
 )
