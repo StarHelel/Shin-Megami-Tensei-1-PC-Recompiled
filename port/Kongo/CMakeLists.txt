@@ -56,11 +56,13 @@ psxrecomp_add_game_runtime(psx-runtime
     # it fails instead of building a setup host.
     GEN_MARKER "generated/SLPS_031.70_dispatch.c"
     GEN_FULL_GLOB "generated/SLPS_031.70_full_*.c"
-    # [KONGO] title code: 60 FPS hooks (T021); DirectX 12 presentation with DLAA + DLSS Frame Generation (T050)
+    # [KONGO] title code: 60 FPS hooks (T021); DirectX 12 presentation with DLAA + DLSS Frame Generation (T050),
+    # or AMD FSR 4 native AA + FSR Frame Generation (T072)
     EXTRAS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_fps.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_battle_ui.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_bgm.c"
                    "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_d3d12.cpp"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/src/kongo_fsr.cpp"
     # CODEGEN_SETUP_SOURCES -- add with recomp-ui / wizard later
 )
 
@@ -76,6 +78,23 @@ foreach(_dll IN LISTS _KONGO_SL_DLLS)
     if(EXISTS "${KONGO_STREAMLINE_DIR}/bin/x64/${_dll}")
         add_custom_command(TARGET psx-runtime POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${KONGO_STREAMLINE_DIR}/bin/x64/${_dll}"
+                "$<TARGET_FILE_DIR:psx-runtime>/${_dll}"
+            VERBATIM)
+    endif()
+endforeach()
+
+# [KONGO] T072: FidelityFX SDK 2.4.0 API headers, kept in external/fidelityfx (MIT). The signed DLLs are loaded at run
+# time from the exe's folder; the installer copies them from the SDK's Kits/FidelityFX/signedbin (dev builds: from
+# KONGO_FIDELITYFX_DIR, below).
+set(KONGO_FIDELITYFX_DIR "C:/FidelityFX-SDK-2.4.0" CACHE PATH "AMD FidelityFX SDK (Kits/FidelityFX/signedbin DLLs for dev builds)")
+target_include_directories(psx-runtime PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/fidelityfx/api/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/fidelityfx/upscalers/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/external/fidelityfx/framegeneration/include")
+foreach(_dll amd_fidelityfx_loader_dx12.dll amd_fidelityfx_upscaler_dx12.dll amd_fidelityfx_framegeneration_dx12.dll)
+    if(EXISTS "${KONGO_FIDELITYFX_DIR}/Kits/FidelityFX/signedbin/${_dll}")
+        add_custom_command(TARGET psx-runtime POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${KONGO_FIDELITYFX_DIR}/Kits/FidelityFX/signedbin/${_dll}"
                 "$<TARGET_FILE_DIR:psx-runtime>/${_dll}"
             VERBATIM)
     endif()

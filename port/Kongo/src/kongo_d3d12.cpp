@@ -18,6 +18,8 @@
 // Turned on by KONGO_PRESENT=d3d12 (the launcher sets it, with KONGO_VSYNC). KONGO_DLSS=off and KONGO_FG=off turn the two features
 // off one at a time. KONGO_REFLEX = off | on (default) | boost picks NVIDIA Reflex Low Latency (+ Boost: the GPU keeps its
 // clocks up); frame generation always needs Reflex, so with FG "off" becomes "on". Anything missing (no DLLs, no RTX GPU, no GL interop) -> logged once, GL keeps presenting as before.
+// T072: KONGO_UPSCALER=fsr uses AMD FSR 4 (native AA) and FSR Frame Generation instead (kongo_fsr.cpp; Streamline is not
+// loaded, so no Reflex); KONGO_DLSS=off / KONGO_FG=off then turn FSR's AA / frame generation off.
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -35,15 +37,18 @@
 #include <sl_reflex.h>
 #include <sl_pcl.h>
 
+#include "kongo_fsr.h"
+
 extern "C" int (*psx_present_override)(void *sdl_window);  // gpu_gl_renderer.c (patched)
 extern "C" uint64_t psx_get_cycle_count(void);              // guest CPU cycles (psx_cycles.h)
 extern "C" uint32_t g_psx_vblank_cycles;                    // guest cycles per VBlank (psx_video_timing.h)
 extern "C" volatile uint32_t g_kongo_display_flips;         // the game's display flips (gpu.c, patched)
 extern "C" volatile uint32_t g_kongo_fmv_hd_changes;        // new HD movie pictures (gpu_fmv_hd.c, patched)
 
-// stderr, and KONGO_D3D12_LOG=<file> (the test scripts don't capture stderr)
-static void LOG(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-static void LOG(const char *fmt, ...) {
+// stderr, and KONGO_D3D12_LOG=<file> (the test scripts don't capture stderr); kongo_fsr.cpp logs through it too
+void kongo_d3d12_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#define LOG kongo_d3d12_log
+void kongo_d3d12_log(const char *fmt, ...) {
     static FILE *f = nullptr;
     static bool opened;
     if (!opened) {
@@ -116,6 +121,9 @@ static bool reflex_ok;  // Reflex Low Latency on: slReflexSleep every presented 
 static PFun_slPCLSetMarker *p_slPCLSetMarker;
 static bool sl_ok, dlss_ok, fg_ok, want_dlss, want_fg;
 static bool fg_on = true;  // FG mode last set (turned off while the game itself runs at 60: see fg_policy)
+static bool use_fsr;       // KONGO_UPSCALER=fsr: AMD FSR instead of DLSS (fg_ok then means FSR frame generation)
+static bool fsr_aa;        // FSR native AA on
+static IDXGISwapChain4 *fsr_swap;  // FSR frame generation's proxy swapchain (= swap; no reference of its own)
 
 // ---- D3D12 ----
 static const UINT kBuffers = 3;
@@ -333,7 +341,7 @@ static bool make_size_dependent(UINT w, UINT h) {
 }
 
 static void set_fg_options(bool on) {
-    if (!fg_ok) return;
+    if (!fg_ok || use_fsr) return;  // (FSR: given every frame, kfsr::frame)
     sl::DLSSGOptions o{};
     o.mode = on ? sl::DLSSGMode::eOn : sl::DLSSGMode::eOff;
     o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;  // (switched off/on by fg_policy without reallocating)
@@ -356,7 +364,11 @@ static volatile LONG dev_state;  // 0 = loading, 1 = ready, -1 = failed
 static bool init_device(void) {
     want_dlss = !env_off("KONGO_DLSS");
     want_fg = !env_off("KONGO_FG");
-    load_streamline();
+    {
+        const char *u = getenv("KONGO_UPSCALER");
+        use_fsr = u && !_stricmp(u, "fsr");
+    }
+    if (!use_fsr) load_streamline();
     native_factory = nullptr;
     if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&native_factory)))) { LOG("CreateDXGIFactory2 failed\n"); return false; }
     IDXGIAdapter1 *adapter = nullptr;
@@ -370,11 +382,17 @@ static bool init_device(void) {
         release(adapter); release(native_factory);
         return false;
     }
+    UINT vendor = 0;
     {
         DXGI_ADAPTER_DESC1 ad{};
-        if (adapter) { adapter->GetDesc1(&ad); LOG("adapter: %ls\n", ad.Description); }
+        if (adapter) { adapter->GetDesc1(&ad); LOG("adapter: %ls\n", ad.Description); vendor = ad.VendorId; }
     }
     release(adapter);
+    if (use_fsr && (want_dlss || want_fg) && kfsr::load(dev, vendor, want_dlss, want_fg)) {
+        fsr_aa = kfsr::aa_available();
+        fg_ok = kfsr::fg_available();
+        kfsr::warm_up();
+    }
     BOOL allow_tearing = FALSE;
     IDXGIFactory5 *f5 = nullptr;
     if (SUCCEEDED(native_factory->QueryInterface(IID_PPV_ARGS(&f5)))) {
@@ -454,18 +472,36 @@ static bool init(SDL_Window *win) {
     sd.BufferCount = kBuffers;
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     sd.Flags = tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
-    IDXGISwapChain1 *s1 = nullptr;
-    HRESULT hr = factory->CreateSwapChainForHwnd(queue, hwnd, &sd, nullptr, nullptr, &s1);
-    if (FAILED(hr)) { LOG("CreateSwapChainForHwnd failed: 0x%08lx\n", (unsigned long)hr); return false; }
+    HRESULT hr = S_OK;
+    if (use_fsr && fg_ok) {
+        // FSR frame generation presents through its own proxy swapchain
+        IDXGISwapChain4 *s4 = kfsr::create_swapchain(native_factory, queue, hwnd, &sd);
+        if (s4) {
+            hr = s4->QueryInterface(IID_PPV_ARGS(&swap));
+            s4->Release();
+            if (FAILED(hr)) return false;
+            fsr_swap = s4;
+        } else fg_ok = false;
+    }
+    if (!swap) {
+        IDXGISwapChain1 *s1 = nullptr;
+        hr = factory->CreateSwapChainForHwnd(queue, hwnd, &sd, nullptr, nullptr, &s1);
+        if (FAILED(hr)) { LOG("CreateSwapChainForHwnd failed: 0x%08lx\n", (unsigned long)hr); return false; }
+        hr = s1->QueryInterface(IID_PPV_ARGS(&swap));
+        s1->Release();
+        if (FAILED(hr)) return false;
+    }
     native_factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);  // SDL handles Alt+Enter
-    hr = s1->QueryInterface(IID_PPV_ARGS(&swap));
-    s1->Release();
-    if (FAILED(hr)) return false;
     if (!make_size_dependent(sw_w, sw_h)) return false;
+    if (use_fsr) {
+        kfsr::create(sw_w, sw_h);
+        fsr_aa = kfsr::aa_available();
+        fg_ok = fg_ok && kfsr::fg_active();
+    }
     set_fg_options(fg_on);
     // V-Sync (KONGO_VSYNC, from the launcher; on by default). With FG only if this DLSS-G build supports it.
     vsync = !env_off("KONGO_VSYNC");
-    if (vsync && fg_ok) {
+    if (vsync && fg_ok && !use_fsr) {
         sl::DLSSGState s{};
         sl::ViewportHandle vp(0);
         if (p_slDLSSGGetState(vp, s, nullptr) != sl::Result::eOk || s.bIsVsyncSupportAvailable != sl::Boolean::eTrue) {
@@ -473,14 +509,19 @@ static bool init(SDL_Window *win) {
             vsync = false;
         }
     }
-    LOG("presenting %ux%u through D3D12; DLAA %s, frame generation %s, V-Sync %s\n", sw_w, sw_h,
-        dlss_ok ? "on (preset K)" : "off", fg_ok ? "2x" : "off", vsync ? "on" : "off");
+    if (use_fsr)
+        LOG("presenting %ux%u through D3D12; AA %s, frame generation %s, V-Sync %s\n", sw_w, sw_h,
+            fsr_aa ? kfsr::aa_name() : "off", fg_ok ? kfsr::fg_name() : "off", vsync ? "on" : "off");
+    else
+        LOG("presenting %ux%u through D3D12; DLAA %s, frame generation %s, V-Sync %s\n", sw_w, sw_h,
+            dlss_ok ? "on (preset K)" : "off", fg_ok ? "2x" : "off", vsync ? "on" : "off");
     return true;
 }
 
 static bool fg_applied = true;  // FG mode last given to Streamline (present thread, or here with it idle)
 static void resize(UINT w, UINT h) {
     set_fg_options(false);
+    if (use_fsr) kfsr::destroy();  // (the FG proxy's pending presents first)
     wait_gpu();
     free_size_dependent();
     for (UINT i = 0; i < kBuffers; i++) frame_fence[i] = fence_value;
@@ -489,6 +530,11 @@ static void resize(UINT w, UINT h) {
     sw_w = w;
     sw_h = h;
     if (!make_size_dependent(w, h)) { failed = true; return; }
+    if (use_fsr) {
+        kfsr::create(w, h);
+        fsr_aa = kfsr::aa_available();
+        fg_ok = fg_ok && kfsr::fg_active();
+    }
     set_fg_options(fg_applied);
     LOG("resized to %ux%u\n", w, h);
 }
@@ -634,6 +680,17 @@ static void present_frame(bool want_fg) {
     cl->Reset(alloc[bi], nullptr);
     barrier(color_tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     bool dlaa_done = false;
+    float dt_ms = 16.7f;  // since the last presented frame (FSR)
+    {
+        static LARGE_INTEGER freq, last;
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+        else dt_ms = (float)((now.QuadPart - last.QuadPart) * 1000.0 / (double)freq.QuadPart);
+        last = now;
+        if (dt_ms > 100.0f) dt_ms = 100.0f;
+    }
+    if (use_fsr && fsr_aa) dlaa_done = kfsr::upscale(cl, color_tex, depth_tex, mvec_tex, out_tex, sw_w, sw_h, dt_ms);
     if (sl_frame) {
         set_constants(*token);
         sl::ViewportHandle vp(0);
@@ -672,6 +729,7 @@ static void present_frame(bool want_fg) {
     barrier(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
     barrier(src, D3D12_RESOURCE_STATE_COPY_SOURCE, src_state);
     barrier(color_tex, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+    if (use_fsr && fg_ok) kfsr::frame(cl, fsr_swap, depth_tex, mvec_tex, sw_w, sw_h, want_fg, dt_ms);
     cl->Close();
     back->Release();
     ID3D12CommandList *lists[] = {cl};
@@ -688,7 +746,7 @@ static void present_frame(bool want_fg) {
     frame_fence[bi] = fence_value;
     frame_index++;
     if (FAILED(hr)) { static int n; if (n++ < 5) LOG("Present failed: 0x%08lx\n", (unsigned long)hr); }
-    if (fg_ok && (frame_index == 120 || frame_index % 1800 == 0)) {
+    if (fg_ok && !use_fsr && (frame_index == 120 || frame_index % 1800 == 0)) {
         sl::DLSSGState s{};
         sl::ViewportHandle vp(0);
         if (p_slDLSSGGetState(vp, s, nullptr) == sl::Result::eOk)
@@ -790,6 +848,7 @@ static void shutdown_d3d12(void) {
         pt_thread = nullptr;
     }
     set_fg_options(false);
+    if (use_fsr) kfsr::shutdown(fsr_swap);
     wait_gpu();
     if (sl_ok && p_slShutdown) p_slShutdown();
 }

@@ -28,6 +28,14 @@
     { "name": "NVIDIA Streamline SDK (DLSS)", "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
       "sha256": null, "unzip": "third_party/streamline", "license": "NVIDIA RTX SDKs license",
       "required": false, "when": "rtx", "local": "C:\\DLSS",
-      "copy": { "from": "bin/x64", "to": "port/Kongo/build-release", "files": ["sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll"] } }
+      "copy": { "from": "bin/x64", "to": "port/Kongo/build-release", "files": ["sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlss.dll", "nvngx_dlssg.dll"] } },
+    { "name": "AMD FidelityFX SDK 2.4.0 (FSR 4, FSR Frame Generation)", "when": "fsr", "local": "C:\\FidelityFX-SDK-2.4.0",
+      "url": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/v2.4.0/Kits/FidelityFX/signedbin",
+      "license": "AMD FidelityFX SDK license (signed DLLs, binary redistribution allowed)", "required": false,
+      "why": "AMD FSR 4 (AA nativo) e FSR Frame Generation no DirectX 12, em qualquer placa (T072)",
+      "copy": { "from": "Kits/FidelityFX/signedbin", "to": "port/Kongo/build-release",
+                "files": [ { "name": "amd_fidelityfx_loader_dx12.dll", "sha256": "E2191D3C0828BE45EB8AFFD4E3EC0378F2293ADC345B772A7170EDCF3B021ECB" },
+                           { "name": "amd_fidelityfx_upscaler_dx12.dll", "sha256": "AAD4FCCCCB29084A655F9A4F9F613BD22C8C03FB4A0F8840148CC6543B4CCACE" },
+                           { "name": "amd_fidelityfx_framegeneration_dx12.dll", "sha256": "E6843252F58B0341A0D80F6A20BC0D840643EE95BC48C22CAC08745344577BB6" } ] } }
   ]
 }

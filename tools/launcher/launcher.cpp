@@ -38,6 +38,24 @@ static const char *const k_tr[][3] = {
     {"Preset K forçado.", "Preset K forced.", "Preset K forzado."},
     {"API gráfica", "Graphics API", "API gráfica"},
     {"DirectX 12 (necessário para DLSS)", "DirectX 12 (needed for DLSS)", "DirectX 12 (necesario para DLSS)"},
+    {"DirectX 12 (necessário para DLSS e FSR)", "DirectX 12 (needed for DLSS and FSR)", "DirectX 12 (necesario para DLSS y FSR)"},
+    {"Tecnologia de imagem", "Image technology", "Tecnología de imagen"},
+    {"Anti-aliasing", "Anti-aliasing", "Antialiasing"},
+    {"AMD FSR 4 (AA nativo, melhor imagem)", "AMD FSR 4 (native AA, best image)", "AMD FSR 4 (AA nativo, mejor imagen)"},
+    {"AMD FSR 4 Lite (AA nativo, mais leve)", "AMD FSR 4 Lite (native AA, lighter)", "AMD FSR 4 Lite (AA nativo, más ligero)"},
+    {"AMD FSR 3.1 (AA nativo, o mais leve)", "AMD FSR 3.1 (native AA, lightest)", "AMD FSR 3.1 (AA nativo, el más ligero)"},
+    {"FSR Frame Generation 2x", "FSR Frame Generation 2x", "FSR Frame Generation 2x"},
+    {"FSR 4 em placas que não são AMD usa o modelo INT8 (não oficial, um pouco mais pesado). O Frame Generation é o FSR 3.1 "
+     "(o FSR 4 com IA só roda em Radeon RX 9000).",
+     "On non-AMD cards FSR 4 uses the INT8 model (unofficial, a bit heavier). Frame Generation is FSR 3.1 "
+     "(the AI FSR 4 one runs only on Radeon RX 9000).",
+     "En tarjetas que no son AMD, FSR 4 usa el modelo INT8 (no oficial, algo más pesado). El Frame Generation es FSR 3.1 "
+     "(el FSR 4 con IA solo funciona en Radeon RX 9000)."},
+    {"FSR: os arquivos do AMD FidelityFX ainda não foram instalados (aba Instalação).",
+     "FSR: the AMD FidelityFX files are not installed yet (Install tab).",
+     "FSR: los archivos de AMD FidelityFX aún no están instalados (pestaña Instalación)."},
+    {"DLSS, FSR e Frame Generation precisam do DirectX 12.", "DLSS, FSR and Frame Generation need DirectX 12.",
+     "DLSS, FSR y Frame Generation necesitan DirectX 12."},
     {"DLSS Frame Generation 2x", "DLSS Frame Generation 2x", "DLSS Frame Generation 2x"},
     {"NVIDIA Reflex", "NVIDIA Reflex", "NVIDIA Reflex"},
     {"Ligado", "On", "Activado"},
@@ -155,6 +173,8 @@ static const char *const k_wins[] = {"1280x720", "1600x900", "1920x1080", "2560x
 static const char *const k_dlss_ini[] = {"off", "dlaa"};  // DLAA only (user 2026-12-07)
 static const char *const k_api_ini[] = {"opengl", "d3d12"};
 static const char *const k_reflex_ini[] = {"off", "on", "boost"};  // NVIDIA Reflex Low Latency (user 2026-12-07)
+static const char *const k_tech_ini[] = {"dlss", "fsr"};             // T072: NVIDIA DLSS or AMD FSR
+static const char *const k_fsr_model_ini[] = {"int8", "lite", "fsr3"};  // T072: FSR 4 INT8 / INT8 Lite / FSR 3.1
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
 static const char *const k_icon_ini[] = {"auto", "xbox", "ps4", "ps5", "switch", "keyboard"};
 static const char *const k_icon_ui[] = {"", "Xbox", "PlayStation 4", "PlayStation 5", "Nintendo Switch", "Teclado"};
@@ -163,6 +183,8 @@ struct Cfg {
     int lang = 0, res = 0, win = 2, fullscreen = 1, fps60 = 1, vsync = 1, dlss = 0, tex4k = 1, texfilter = 1, pgxp = 1;
     int api = 1, fg = 1;  // T050: DirectX 12 presentation, DLSS Frame Generation 2x
     int reflex = 1;       // 0 off, 1 on, 2 on + boost
+    int tech = -1;        // T072: 0 DLSS, 1 FSR, -1 = DLSS on an RTX card with its files, else FSR
+    int fsr_model = 0;    // T072: FSR AA on cards that are not AMD (k_fsr_model_ini)
     int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
     int battle_remix = 1;  // T071: 0 original battle music, 1 remix
     std::string disc;
@@ -198,6 +220,8 @@ static void load() {
         pick("present_api", g.api, k_api_ini, 2);
         num("frame_generation", g.fg);
         pick("reflex", g.reflex, k_reflex_ini, 3);
+        pick("upscaler", g.tech, k_tech_ini, 2);
+        pick("fsr_model", g.fsr_model, k_fsr_model_ini, 3);
         pick("texture_filtering", g.texfilter, k_tex_ini, 3);
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
@@ -215,6 +239,8 @@ static bool save() {
     fprintf(f, "launcher_lang=%s\ninternal_resolution=%s\nwindow=%s\nfullscreen=%d\nfps60=%d\nvsync=%d\ndlss=%s\n",
             langs[g.lang], k_res_ini[g.res], k_wins[g.win], g.fullscreen, g.fps60, g.vsync, k_dlss_ini[g.dlss]);
     fprintf(f, "present_api=%s\nframe_generation=%d\nreflex=%s\n", k_api_ini[g.api], g.fg, k_reflex_ini[g.reflex]);
+    if (g.tech >= 0) fprintf(f, "upscaler=%s\n", k_tech_ini[g.tech]);
+    fprintf(f, "fsr_model=%s\n", k_fsr_model_ini[g.fsr_model]);
     fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\nbattle_remix=%d\ndisc=%s\n",
             g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz,
             g.battle_remix, g.disc.c_str());
@@ -224,7 +250,7 @@ static bool save() {
 
 // ---------------------------------------------------------------- what this PC has (the installer's checklist)
 static std::string g_gpu;
-static bool g_rtx;
+static bool g_rtx, g_amd;
 static void detect_gpu() {  // DXGI: the first hardware adapter; RTX = NVIDIA (0x10DE) with "RTX" in its name
     IDXGIFactory1 *fac = NULL;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void **)&fac))) return;
@@ -236,7 +262,7 @@ static void detect_gpu() {  // DXGI: the first hardware adapter; RTX = NVIDIA (0
         if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
         char name[128];
         WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, sizeof name, NULL, NULL);
-        if (g_gpu.empty()) g_gpu = name;
+        if (g_gpu.empty()) { g_gpu = name; g_amd = d.VendorId == 0x1002; }
         if (d.VendorId == 0x10DE && strstr(name, "RTX")) { g_rtx = true; g_gpu = name; break; }
     }
     fac->Release();
@@ -272,6 +298,17 @@ static bool have_dlss_files() {  // next to the game exe, where kongo_d3d12.cpp 
     const std::string d = path("port\\Kongo\\build-release\\");
     return exists(d + "sl.interposer.dll") && exists(d + "nvngx_dlss.dll") && exists(d + "nvngx_dlssg.dll");
 }
+static bool have_fsr_files() {  // next to the game exe, where kongo_fsr.cpp loads them from (T072)
+    const std::string d = path("port\\Kongo\\build-release\\");
+    return exists(d + "amd_fidelityfx_loader_dx12.dll") && exists(d + "amd_fidelityfx_upscaler_dx12.dll") &&
+           exists(d + "amd_fidelityfx_framegeneration_dx12.dll");
+}
+// T072: which technology the game gets (0 DLSS, 1 FSR, -1 none)
+static int tech_in_use() {
+    const bool dlss = g_rtx && have_dlss_files(), fsr = have_fsr_files();
+    if (dlss && (g.tech == 0 || (g.tech < 0) || !fsr)) return 0;
+    return fsr ? 1 : -1;
+}
 static bool have_tex4k() { return exists(path("textures\\SLPS-03170\\replacements")); }
 
 struct Check { const char *what; bool ok; const char *missing; };
@@ -287,6 +324,7 @@ static void refresh_checks() {
     g_checks.push_back({"Upscaler de IA (Real-ESRGAN)", exists(path("third_party\\realesrgan")), "Falta: será baixado"});
     g_checks.push_back({"Texturas 4K", have_tex4k(), "Falta: será feito na instalação"});
     g_checks.push_back({"DLSS (NVIDIA RTX)", have_dlss_files(), g_rtx ? "Falta: será baixado" : "Não se aplica (sem placa RTX)"});
+    g_checks.push_back({"AMD FSR (FidelityFX)", have_fsr_files(), "Falta: será baixado"});
 }
 
 // ---------------------------------------------------------------- the install run (tools\install_run.ps1)
@@ -295,10 +333,10 @@ static std::vector<std::string> g_ilog;
 static std::string g_istep, g_ifail;
 static std::atomic<int> g_istate{0};  // 0 idle, 1 running, 2 done, 3 failed
 static HANDLE g_iproc;
-static const char *const k_steps[] = {"disc", "tools", "translation", "framework", "recompile", "build", "upscaler", "textures", "dlss"};
+static const char *const k_steps[] = {"disc", "tools", "translation", "framework", "recompile", "build", "upscaler", "textures", "dlss", "fsr"};
 static const char *const k_steps_ui[] = {"Conferindo o disco", "Ferramentas (Python, Git)", "Aplicando a tradução inglesa",
                                          "Baixando o PSXRecomp e a toolchain", "Recompilando o jogo", "Compilando o programa",
-                                         "Baixando o upscaler de IA", "Gerando texturas 4K", "DLSS"};
+                                         "Baixando o upscaler de IA", "Gerando texturas 4K", "DLSS", "AMD FSR"};
 
 static void install_thread(std::string cmd) {
     SECURITY_ATTRIBUTES sa{sizeof sa, NULL, TRUE};
@@ -450,12 +488,15 @@ static bool launch() {
     if (exe.empty() || !save() || !write_runtime_settings(exe)) { g_status = T("Não foi possível abrir o jogo."); return false; }
     // Settings the runtime does not read from settings.toml yet travel as environment (Kongo runtime hooks, T020-T050)
     SetEnvironmentVariableA("KONGO_FPS", g.fps60 ? "60" : "30");
-    const bool rtx = g_rtx && have_dlss_files() && g.api == 1;
+    const int tech = g.api == 1 ? tech_in_use() : -1;  // DLSS / FSR need DirectX 12
+    const bool rtx = tech == 0;
     SetEnvironmentVariableA("KONGO_PRESENT", k_api_ini[g.api]);
     SetEnvironmentVariableA("KONGO_VSYNC", g.vsync ? "1" : "0");
-    SetEnvironmentVariableA("KONGO_DLSS", rtx ? k_dlss_ini[g.dlss] : "off");
-    SetEnvironmentVariableA("KONGO_FG", rtx && g.fg ? "2" : "off");
+    SetEnvironmentVariableA("KONGO_UPSCALER", tech == 1 ? "fsr" : "dlss");
+    SetEnvironmentVariableA("KONGO_DLSS", tech >= 0 ? k_dlss_ini[g.dlss] : "off");  // (AA on / off, for either)
+    SetEnvironmentVariableA("KONGO_FG", tech >= 0 && g.fg ? "2" : "off");
     SetEnvironmentVariableA("KONGO_REFLEX", rtx ? k_reflex_ini[g.reflex] : "off");
+    SetEnvironmentVariableA("KONGO_FSR_MODEL", k_fsr_model_ini[g.fsr_model]);
     SetEnvironmentVariableA("KONGO_DLSS_PRESET", "K");
     SetEnvironmentVariableA("KONGO_BUTTON_ICONS", k_icon_ini[g.icons]);
     SetEnvironmentVariableA("KONGO_CONFIRM_WEST", g.confirm_west ? "1" : "0");
@@ -498,21 +539,49 @@ static void tab_graphics() {
     static const char *const fps[] = {"30 FPS (original)", "60 FPS (nativo, em desenvolvimento)"};
     combo("Taxa de quadros", &g.fps60, fps, 2);
     ImGui::Separator();
-    static const char *const api[] = {"OpenGL", "DirectX 12 (necessário para DLSS)"};
+    static const char *const api[] = {"OpenGL", "DirectX 12 (necessário para DLSS e FSR)"};
     combo("API gráfica", &g.api, api, 2);
-    ImGui::BeginDisabled(!g_rtx || !have_dlss_files() || g.api != 1);
-    static const char *const dl[] = {"Desligado", "DLAA (resolução nativa, melhor imagem)"};
-    combo("DLSS (NVIDIA RTX)", &g.dlss, dl, 2);
-    bool fg = g.fg;
-    ImGui::Checkbox(T("DLSS Frame Generation 2x"), &fg);
-    g.fg = fg;
-    static const char *const rf[] = {"Desligado", "Ligado", "Ligado + Reforçado (Boost)"};
-    combo("NVIDIA Reflex", &g.reflex, rf, 3);
+    // T072: NVIDIA DLSS (RTX) or AMD FSR (any card); the choice only shows when both are installed
+    const bool dlss_ok = g_rtx && have_dlss_files(), fsr_ok = have_fsr_files();
+    int tech = tech_in_use();
+    ImGui::BeginDisabled(g.api != 1);
+    if (dlss_ok && fsr_ok) {
+        static const char *const te[] = {"NVIDIA DLSS", "AMD FSR"};
+        combo("Tecnologia de imagem", &tech, te, 2);
+        g.tech = tech;
+    }
     ImGui::EndDisabled();
-    if (!g_rtx) ImGui::TextDisabled("%s", T("DLSS indisponível: precisa de uma placa NVIDIA RTX."));
-    else if (!have_dlss_files()) ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", T("DLSS: placa RTX encontrada, mas os arquivos do DLSS ainda não foram instalados (aba Instalação)."));
-    else if (g.api != 1) ImGui::TextDisabled("%s", T("DLSS e Frame Generation precisam do DirectX 12."));
-    else {
+    ImGui::BeginDisabled(tech < 0 || g.api != 1);
+    if (tech == 1) {
+        // FSR AA: off / on, and on a card that is not AMD the model (INT8, INT8 Lite or FSR 3.1)
+        static const char *const aa[] = {"Desligado", "AMD FSR 4 (AA nativo, melhor imagem)", "AMD FSR 4 Lite (AA nativo, mais leve)",
+                                         "AMD FSR 3.1 (AA nativo, o mais leve)"};
+        int sel = g.dlss ? 1 + (g_amd ? 0 : g.fsr_model) : 0;
+        combo("Anti-aliasing", &sel, aa, g_amd ? 2 : 4);
+        g.dlss = sel > 0;
+        if (sel > 0 && !g_amd) g.fsr_model = sel - 1;
+    } else {
+        static const char *const dl[] = {"Desligado", "DLAA (resolução nativa, melhor imagem)"};
+        combo(tech == 0 ? "DLSS (NVIDIA RTX)" : "Anti-aliasing", &g.dlss, dl, 2);
+    }
+    bool fg = g.fg;
+    ImGui::Checkbox(T(tech == 1 ? "FSR Frame Generation 2x" : "DLSS Frame Generation 2x"), &fg);
+    g.fg = fg;
+    if (tech != 1) {
+        static const char *const rf[] = {"Desligado", "Ligado", "Ligado + Reforçado (Boost)"};
+        combo("NVIDIA Reflex", &g.reflex, rf, 3);
+    }
+    ImGui::EndDisabled();
+    if (tech < 0) {
+        if (g_rtx && !have_dlss_files())
+            ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", T("DLSS: placa RTX encontrada, mas os arquivos do DLSS ainda não foram instalados (aba Instalação)."));
+        ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", T("FSR: os arquivos do AMD FidelityFX ainda não foram instalados (aba Instalação)."));
+    } else if (g.api != 1) ImGui::TextDisabled("%s", T("DLSS, FSR e Frame Generation precisam do DirectX 12."));
+    else if (tech == 1) {
+        ImGui::TextDisabled("%s", T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));
+        if (!g_amd) ImGui::PushTextWrapPos(0), ImGui::TextDisabled("%s", T("FSR 4 em placas que não são AMD usa o modelo INT8 (não oficial, um pouco mais pesado). O Frame Generation é o FSR 3.1 "
+                                               "(o FSR 4 com IA só roda em Radeon RX 9000).")), ImGui::PopTextWrapPos();
+    } else {
         ImGui::TextDisabled("%s %s", T("Preset K forçado."), T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));
         ImGui::TextDisabled("%s", T("Reflex reduz o atraso entre o controle e a tela; o Reforçado mantém a placa no clock máximo (mais consumo)."));
         if (g.fg && g.reflex == 0) ImGui::TextDisabled("%s", T("O Frame Generation precisa do Reflex: com ele ligado, Desligado vira Ligado."));
@@ -700,7 +769,7 @@ int main(int argc, char **argv) {
         SDL_free(loc);
     }
     detect_gpu();
-    if (!g_rtx) g.dlss = 0;
+    if (tech_in_use() < 0) g.dlss = 0;
     refresh_checks();
     bool run = true, start_on_install = game_exe().empty();
     int last_state = 0;

@@ -140,4 +140,26 @@ foreach ($f in $deps.files | Where-Object { $_.when -eq 'rtx' }) {
     foreach ($n in $f.copy.files) { Copy-Item "$src\$n" "$to\" -Force }
     Write-Output "ok: DLSS copiado de $src"
 }
+
+# ---- 7. AMD FSR (any DirectX 12 GPU, T072): the signed FidelityFX DLLs, from the user's local SDK
+#         (C:\FidelityFX-SDK-2.4.0) or AMD's repository at the v2.4.0 tag, each checked by its SHA-256
+Write-Output '@@STEP fsr'
+foreach ($f in $deps.files | Where-Object { $_.when -eq 'fsr' }) {
+    $to = "$root\$($f.copy.to)"
+    New-Item -ItemType Directory -Force $to | Out-Null
+    foreach ($n in $f.copy.files) {
+        $dst = "$to\$($n.name)"
+        if ((Test-Path $dst) -and (Get-FileHash $dst -Algorithm SHA256).Hash -eq $n.sha256) { continue }
+        $local = "$($f.local)\$($f.copy.from)\$($n.name)"
+        if ($f.local -and (Test-Path $local) -and (Get-FileHash $local -Algorithm SHA256).Hash -eq $n.sha256) {
+            Copy-Item $local $dst -Force
+        } else {
+            Download "$($f.url)/$($n.name)" $dst
+            if ((Get-FileHash $dst -Algorithm SHA256).Hash -ne $n.sha256) {
+                Remove-Item $dst; Fail "$($n.name): o arquivo baixado não confere (SHA-256 diferente do esperado)."
+            }
+        }
+    }
+    Write-Output "ok: $($f.name)"
+}
 Write-Output '@@DONE'
