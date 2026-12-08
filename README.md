@@ -9,6 +9,8 @@ seu próprio disco. O jogo é recompilado **no seu PC** durante a instalação.
 
 ## Créditos
 
+- *Shin Megami Tensei* © ATLUS. A arte da capa usada no ícone do launcher (`tools/launcher/cover.jpg`,
+  `smt1_icon.png`, `smt1.ico`) pertence à **Atlus**; está aqui só para identificar o jogo, sem fins comerciais.
 - Tradução inglesa (v1.1): Tom, Fothsid e FlashPV.
 - Remix da música de batalha (combates comuns): **Tonica ★GF★** —
   ["Shin Megami Tensei I - Battle Theme [Remix]"](https://youtu.be/rZcbfJxa5Us). No launcher (aba Áudio → Música de
