@@ -1,103 +1,112 @@
-# Kongo — Shin Megami Tensei (PS1) nativo no PC
+# Kongo — Shin Megami Tensei (PS1) native on PC
 
-Port de PC do *Shin Megami Tensei* de PlayStation (Japão, SLPS-03170) por **recompilação estática**: o código MIPS do
-jogo vira C e é compilado como programa nativo do Windows sobre o [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp).
-O texto é trocado para **inglês** automaticamente na instalação (tradução de fãs v1.1 de Tom, Fothsid e FlashPV).
+*Leia em português: [README.pt-BR.md](README.pt-BR.md)*
 
-Projeto de fãs **gratuito**, sem relação com Atlus, SEGA ou Sony. **Não inclui nenhum arquivo do jogo**: você usa o
-seu próprio disco. O jogo é recompilado **no seu PC** durante a instalação.
+A PC port of the PlayStation *Shin Megami Tensei* (Japan, SLPS-03170) by **static recompilation**: the game's MIPS code
+is turned into C and compiled as a native Windows program on top of [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp).
+The text is switched to **English** automatically during installation (fan translation v1.1 by Tom, Fothsid and FlashPV).
 
-## Créditos
+A **free** fan project, not affiliated with Atlus, SEGA or Sony. **No game files are included**: you use your own
+disc. The game is recompiled **on your PC** during installation.
 
-- *Shin Megami Tensei* © ATLUS. A arte da capa usada no ícone do launcher (`tools/launcher/cover.jpg`,
-  `smt1_icon.png`, `smt1.ico`) pertence à **Atlus**; está aqui só para identificar o jogo, sem fins comerciais.
-- Tradução inglesa (v1.1): Tom, Fothsid e FlashPV.
-- Remix da música de batalha (combates comuns): **Tonica ★GF★** —
-  ["Shin Megami Tensei I - Battle Theme [Remix]"](https://youtu.be/rZcbfJxa5Us). No launcher (aba Áudio → Música de
-  batalha) dá para voltar à música original.
+## Credits
+
+- *Shin Megami Tensei* © ATLUS. The cover art used for the launcher icon (`tools/launcher/cover.jpg`,
+  `smt1_icon.png`, `smt1.ico`) belongs to **Atlus**; it is here only to identify the game, for non-commercial use.
+- English translation (v1.1): Tom, Fothsid and FlashPV.
+- Battle music remix (regular battles): **Tonica ★GF★** —
+  ["Shin Megami Tensei I - Battle Theme [Remix]"](https://youtu.be/rZcbfJxa5Us). The launcher (Audio tab → Battle
+  music) can switch back to the original music.
 - Base: [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp) (PolyForm Noncommercial).
-- AMD FSR 3.1 (FidelityFX SDK) e NVIDIA DLSS (Streamline): baixados dos sites oficiais durante a instalação.
+- AMD FSR 3.1 (FidelityFX SDK) and NVIDIA DLSS (Streamline): downloaded from the official sources during installation.
 
-## Requisitos
+## Requirements
 
-- Windows 10 ou 11, 64 bits.
-- Placa de vídeo com **DirectX 12** e **Vulkan** (qualquer placa NVIDIA, AMD ou Intel dos últimos anos, com o
-  driver atualizado). O Vulkan é usado só na instalação, pelo upscaler de IA das texturas.
-- Uns **20 GB livres** no disco onde fica esta pasta, e internet durante a instalação.
-- O `.cue`/`.bin` do **seu** disco japonês (SLPS-03170) e o patch `ShinMegamiTenseiPS1_English_v1.1.xdelta`.
+- Windows 10 or 11, 64-bit.
+- A graphics card with **DirectX 12** and **Vulkan** (any recent NVIDIA, AMD or Intel card with an up-to-date
+  driver). Vulkan is only used during installation, by the AI texture upscaler.
+- About **20 GB free** on the drive holding this folder, and an internet connection during installation.
+- The `.cue`/`.bin` of **your own** Japanese disc (SLPS-03170) and the `ShinMegamiTenseiPS1_English_v1.1.xdelta` patch.
 
-Python 3.11+, Git, PSXRecomp, a toolchain (clang, CMake, Ninja), o upscaler de IA, o FFmpeg, o AMD FSR e, em placas
-NVIDIA RTX, o DLSS: **o instalador confere e baixa sozinho** o que faltar. A aba **Instalação** do launcher mostra, antes
-de começar, o que o PC já tem e o que falta. Se ela apontar falta de DirectX 12, Vulkan ou espaço, resolva isso antes
-(atualize o driver da placa de vídeo / libere espaço).
+Python 3.11+, Git, PSXRecomp, the toolchain (clang, CMake, Ninja), the AI upscaler, FFmpeg, AMD FSR and, on NVIDIA RTX
+cards, DLSS: **the installer checks for and downloads** whatever is missing. Before starting, the launcher's
+**Install** tab shows what the PC already has and what is missing. If it reports missing DirectX 12, Vulkan or disk
+space, fix that first (update the graphics driver / free some space).
 
-## Como instalar
+## How to install
 
-1. Extraia o zip numa pasta **sem acentos e com caminho curto** (ex.: `C:\Jogos\SMT1`).
-2. Ponha o `.cue`/`.bin` e o patch `.xdelta` na mesma pasta (ou o patch numa pasta `translation` ao lado do disco).
-3. Abra **`SMT1.exe`** → aba **Instalação** → **Escolher...** → selecione o `.cue` ou `.bin`.
-4. Clique em **Instalar**. O instalador confere o disco (SHA-1) antes de baixar qualquer coisa, aplica a tradução
-   numa **cópia** do disco (o seu arquivo não é alterado), recompila o jogo e gera as texturas 4K por IA.
-   Demora: a etapa das texturas é a mais longa. O registro completo fica em `build\install.log`.
-5. Clique em **JOGAR**.
+1. Download `SMT1_pc.zip` from [Releases](https://github.com/StarHelel/Shin-Megami-Tensei-1-PC-Recompiled/releases)
+   and extract it to a folder with a **short path and no accented characters** (e.g. `C:\Games\SMT1_pc`).
+2. Put the `.cue`/`.bin` and the `.xdelta` patch in the same folder (or the patch in a `translation` folder next to
+   the disc).
+3. Open **`SMT1.exe`** → **Install** tab → **Choose...** → select the `.cue` or `.bin`.
+4. Click **Install**. The installer checks the disc (SHA-1) before downloading anything, applies the translation to a
+   **copy** of the disc (your file is not modified), recompiles the game and generates the AI 4K textures.
+   It takes a while: the texture step is the longest. The full log is in `build\install.log`.
+5. Click **PLAY**.
 
-Se algo falhar, a instalação para com a explicação; rodar de novo continua de onde parou (o que já está pronto é pulado).
+If something fails, the installation stops with an explanation; running it again resumes where it stopped (whatever is
+already done is skipped).
 
-## Música de batalha remixada (opcional)
+## Remixed battle music (optional)
 
-Nos combates comuns o Kongo pode tocar o remix **"Shin Megami Tensei I - Battle Theme [Remix]" de Tonica ★GF★** no
-lugar da música original. O remix é obra do Tonica ★GF★ e **não vem com o Kongo**: sem ele, o jogo toca a música
-original normalmente.
+In regular battles Kongo can play the remix **"Shin Megami Tensei I - Battle Theme [Remix]" by Tonica ★GF★** instead
+of the original music. The remix is Tonica ★GF★'s work and **does not come with Kongo**: without it, the game plays
+the original music as usual.
 
-Se você tem a música:
+If you have the track:
 
-1. Use a faixa completa do vídeo do Tonica ★GF★: <https://youtu.be/rZcbfJxa5Us> (3 min 13 s, sem cortes).
-2. Renomeie o arquivo para `battle_remix` mantendo a extensão (`.mp3`, `.m4a`, `.webm`, `.opus`, `.ogg`, `.flac` ou
-   `.wav`) e ponha numa pasta `music` dentro da pasta do Kongo, ao lado do `SMT1.exe`:
+1. Use the full track from Tonica ★GF★'s video: <https://youtu.be/rZcbfJxa5Us> (3 min 13 s, uncut).
+2. Rename the file to `battle_remix`, keeping its extension (`.mp3`, `.m4a`, `.webm`, `.opus`, `.ogg`, `.flac` or
+   `.wav`), and put it in a `music` folder inside the Kongo folder, next to `SMT1.exe`:
    ```
    SMT1_pc\
      SMT1.exe
      music\
        battle_remix.mp3
    ```
-3. **Ainda não instalou?** É só instalar: o instalador converte a música sozinho.
-   **Já instalou?** Abra o PowerShell na pasta do Kongo (Shift + botão direito numa área vazia da pasta →
-   *Abrir janela do PowerShell aqui*) e rode:
+3. **Not installed yet?** Just install: the installer converts the music by itself.
+   **Already installed?** Open PowerShell in the Kongo folder (Shift + right-click an empty area of the folder →
+   *Open PowerShell window here*) and run:
    ```powershell
    python -I tools\music\make_music.py
    ```
-   Deve aparecer `ok: ...battle_remix.kbgm (193.4 s, ...)`. (Clicar em **Instalar** de novo também funciona, só que
-   demora mais.)
-4. No launcher, aba **Áudio** → **Música de batalha** → **Remix**. A linha "Remix da música de batalha" da aba
-   Instalação passa a mostrar **ok**.
+   You should see `ok: ...battle_remix.kbgm (193.4 s, ...)`. (Clicking **Install** again also works, it just takes
+   longer.)
+4. In the launcher, **Audio** tab → **Battle music** → **Remix**. The "Battle music remix" line in the Install tab
+   then shows **ok**.
 
-Os pontos de loop são tempos dentro da faixa, então qualquer cópia fiel serve. Se aparecer
-`AVISO: ... Não parece ser a mesma faixa`, o arquivo tem outra duração (cortado, outra versão, com introdução
-extra): o jogo continua com a música original.
+The loop points are times within the track, so any faithful copy works. If you see
+`AVISO: ... Não parece ser a mesma faixa` ("doesn't look like the same track"), the file has a different length
+(cut, another version, extra intro): the game keeps the original music.
 
-## Gráficos (aba Gráficos do launcher)
+## Graphics (launcher's Graphics tab)
 
-| API | O que é |
+| API | What it is |
 |---|---|
-| OpenGL | o renderizador OpenGL do PSXRecomp |
-| OpenGL + DirectX 12 (padrão) | imagem feita em OpenGL e apresentada em DirectX 12: **DLSS** (DLAA + Frame Generation 2x) em placas RTX, **FSR** nas outras |
-| **DirectX 12 nativo** | renderizador DirectX 12 próprio do Kongo com **AMD FSR 3.1.6** em qualquer placa: AA nativo (melhor imagem) ou Quality (mais leve), + **FSR Frame Generation 3.1.6** 2x |
+| OpenGL | PSXRecomp's OpenGL renderer |
+| OpenGL + DirectX 12 (default) | image drawn in OpenGL and presented in DirectX 12: **DLSS** (DLAA + Frame Generation 2x) on RTX cards, **FSR** on others |
+| **Native DirectX 12** | Kongo's own DirectX 12 renderer with **AMD FSR 3.1.6** on any card: native AA (best image) or Quality (lighter), + **FSR Frame Generation 3.1.6** 2x |
 
-Também: resolução interna (até 4K), 30/60 FPS, texturas 4K por IA, controles Xbox / PlayStation / Switch, cheats.
+Also: internal resolution (up to 4K), 30/60 FPS, AI 4K textures, Xbox / PlayStation / Switch controllers, cheats.
 
-## O que testar e relatar
+## What to test and report
 
-- Se a instalação terminou (se não, mande o `build\install.log`).
-- Se o jogo roda bem nas três opções de API, principalmente **DirectX 12 nativo** com FSR AA nativo e Quality.
-- Áudio engasgando, tremores na imagem, quedas de FPS, travamentos (com o ponto do jogo e a placa de vídeo usada).
+- Whether the installation finished (if not, send `build\install.log`).
+- Whether the game runs well with all three API options, especially **Native DirectX 12** with FSR native AA and
+  Quality.
+- Audio stutter, image shaking, FPS drops, freezes (with the point in the game and the graphics card used).
 
-## Limitações conhecidas
+## Known limitations
 
-- As FMVs em HD não são geradas pelo instalador (precisam de ComfyUI): as cenas de vídeo rodam na resolução original.
-- O jogo completo ainda não foi verificado do começo ao fim.
+- HD FMVs are not generated by the installer (they need ComfyUI): video scenes play at their original resolution.
+- The full game has not yet been verified from start to finish.
+- The launcher starts in your Windows language (English, Portuguese or Spanish; change it in the menu at the top
+  right), but the installer's progress log is in Portuguese.
 
-## Para desenvolvedores
+## For developers
 
-Regras do projeto: [CONTRIBUTING.md](CONTRIBUTING.md). Pesquisa: [docs/RESEARCH.md](docs/RESEARCH.md). Tarefas:
-[docs/dev/tasks.md](docs/dev/tasks.md). Mudanças no PSXRecomp: [docs/UPSTREAM.md](docs/UPSTREAM.md).
-Launcher: `bash tools/launcher/build.sh` (MSYS2 UCRT64 em `C:\msys64`). Testes: `python -I tests/run_all.py`.
+Project rules: [CONTRIBUTING.md](CONTRIBUTING.md). Research: [docs/RESEARCH.md](docs/RESEARCH.md). Tasks:
+[docs/dev/tasks.md](docs/dev/tasks.md). Changes to PSXRecomp: [docs/UPSTREAM.md](docs/UPSTREAM.md) (these docs are
+in Portuguese). Launcher: `bash tools/launcher/build.sh` (MSYS2 UCRT64 in `C:\msys64`). Tests:
+`python -I tests/run_all.py`.
