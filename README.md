@@ -53,7 +53,7 @@ Se você tem a música:
 2. Renomeie o arquivo para `battle_remix` mantendo a extensão (`.mp3`, `.m4a`, `.webm`, `.opus`, `.ogg`, `.flac` ou
    `.wav`) e ponha numa pasta `music` dentro da pasta do Kongo, ao lado do `SMT1.exe`:
    ```
-   Kongo-SMT1\
+   SMT1_pc\
      SMT1.exe
      music\
        battle_remix.mp3
