@@ -161,6 +161,20 @@ static const char *const k_tr[][3] = {
     {"Disco traduzido para inglês", "Disc translated to English", "Disco traducido al inglés"},
     {"Jogo recompilado", "Recompiled game", "Juego recompilado"},
     {"Texturas 4K", "4K textures", "Texturas 4K"},
+    {"Gerar as texturas em 4K (upscaling por IA)", "Make the 4K textures (AI upscaling)", "Generar las texturas en 4K (escalado por IA)"},
+    {"Leva bem mais tempo e precisa de uns 20 GB livres e de Vulkan na placa de vídeo.",
+     "Takes much longer and needs about 20 GB free and Vulkan on the graphics card.",
+     "Tarda mucho más y necesita unos 20 GB libres y Vulkan en la tarjeta gráfica."},
+    {"Instala só o jogo, com as texturas originais: mais rápido e uns 4 GB livres. "
+     "Dá para gerar as texturas depois, marcando a opção e clicando em Reparar / atualizar.",
+     "Installs only the game, with the original textures: faster and about 4 GB free. "
+     "You can make the textures later by ticking the option and clicking Repair / update.",
+     "Instala solo el juego, con las texturas originales: más rápido y unos 4 GB libres. "
+     "Puedes generar las texturas después marcando la opción y pulsando Reparar / actualizar."},
+    {"Não se aplica (sem texturas 4K)", "Not applicable (no 4K textures)", "No aplica (sin texturas 4K)"},
+    {"Não serão feitas (opção desligada)", "Will not be made (option off)", "No se harán (opción desactivada)"},
+    {"Espaço livre (uns 4 GB)", "Free space (about 4 GB)", "Espacio libre (unos 4 GB)"},
+    {"Pouco espaço: libere uns 4 GB", "Low space: free about 4 GB", "Poco espacio: libera unos 4 GB"},
     {"Upscaler de IA (Real-ESRGAN)", "AI upscaler (Real-ESRGAN)", "Escalador de IA (Real-ESRGAN)"},
     {"Toolchain (clang, CMake, Ninja)", "Toolchain (clang, CMake, Ninja)", "Toolchain (clang, CMake, Ninja)"},
     {"Placa de vídeo", "Graphics card", "Tarjeta gráfica"},
@@ -234,6 +248,7 @@ struct Cfg {
     int fsr_model = 0;    // T072: FSR AA on cards that are not AMD (k_fsr_model_ini)
     int fsr_mode = 0;     // T075: native renderer, FSR 3.1 native AA / Quality (k_fsr_mode_ini)
     int icons = 0, confirm_west = 1, volume = 100, spu_hq = 1, stick_dz = 50;  // stick_dz: % of stick travel
+    int inst_tex = 1;     // the install makes the 4K textures (off: no upscaler, no Vulkan needed, far less space/time)
     int battle_remix = 1;  // T071: 0 original battle music, 1 remix
     int disc_speed = 3;    // T078: index in k_disc_speed (8x)
     int cheat_align = 0, cheat_macca = 0, cheat_mag = 0, cheat_xp = 0, cheat_points = 0;  // T073 (cheat_xp: index in k_xp_mult)
@@ -277,6 +292,7 @@ static void load() {
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
         num("pgxp", g.pgxp); num("confirm_west", g.confirm_west); num("volume", g.volume); num("spu_hq", g.spu_hq); num("stick_deadzone", g.stick_dz); num("battle_remix", g.battle_remix);
+        num("install_textures", g.inst_tex);
         num("cheat_alignment_lock", g.cheat_align); num("cheat_macca", g.cheat_macca); num("cheat_magnetite", g.cheat_mag);
         num("cheat_level_points", g.cheat_points);
         if (!strcmp(k, "cheat_exp_multiplier")) {
@@ -305,7 +321,7 @@ static bool save() {
             g.battle_remix, g.disc.c_str());
     fprintf(f, "cheat_alignment_lock=%d\ncheat_macca=%d\ncheat_magnetite=%d\ncheat_exp_multiplier=%d\ncheat_level_points=%d\n",
             g.cheat_align, g.cheat_macca, g.cheat_mag, k_xp_mult[g.cheat_xp], g.cheat_points);
-    fprintf(f, "disc_speed=%d\n", k_disc_speed[g.disc_speed]);
+    fprintf(f, "disc_speed=%d\ninstall_textures=%d\n", k_disc_speed[g.disc_speed], g.inst_tex);
     fclose(f);
     return true;
 }
@@ -382,7 +398,7 @@ static bool have_vulkan() {  // Real-ESRGAN runs on Vulkan (installed with the g
 static bool enough_space() {  // the same limits as install_run.ps1
     ULARGE_INTEGER fr;
     if (!GetDiskFreeSpaceExA(g_root.c_str(), &fr, NULL, NULL)) return true;
-    const unsigned long long need = exists(path("textures\\SLPS-03170\\replacements")) ? 4ull : 20ull;
+    const unsigned long long need = exists(path("textures\\SLPS-03170\\replacements")) || !g.inst_tex ? 4ull : 20ull;
     return fr.QuadPart >= need << 30;
 }
 static bool have_toolchain() {
@@ -425,19 +441,23 @@ static std::vector<Check> g_checks;
 static void refresh_checks() {
     g_checks.clear();
     g_checks.push_back({"Placa com DirectX 12", have_d3d12(), "Falta: atualize o driver da placa de vídeo"});
-    g_checks.push_back({"Vulkan (upscaler de IA)", have_vulkan(), "Falta: atualize o driver da placa de vídeo"});
-    g_checks.push_back({"Espaço livre (uns 20 GB)", enough_space(), "Pouco espaço: libere uns 20 GB"});
+    g_checks.push_back({"Vulkan (upscaler de IA)", have_vulkan(),
+                        g.inst_tex ? "Falta: atualize o driver da placa de vídeo" : "Não se aplica (sem texturas 4K)"});
+    const bool small = have_tex4k() || !g.inst_tex;
+    g_checks.push_back({small ? "Espaço livre (uns 4 GB)" : "Espaço livre (uns 20 GB)", enough_space(),
+                        small ? "Pouco espaço: libere uns 4 GB" : "Pouco espaço: libere uns 20 GB"});
     g_checks.push_back({"Python 3.11 ou mais novo", have_python(), "Falta: será baixado"});
     g_checks.push_back({"Git", on_path("git.exe"), "Falta: será baixado"});
     g_checks.push_back({"PSXRecomp", exists(path("third_party\\psxrecomp\\psxrecomp_cli.py")), "Falta: será baixado"});
     g_checks.push_back({"Toolchain (clang, CMake, Ninja)", have_toolchain(), "Falta: será baixado"});
     g_checks.push_back({"Disco traduzido para inglês", exists(path("disc\\smt1_en.bin")), "Falta: será feito na instalação"});
     g_checks.push_back({"Jogo recompilado", !game_exe().empty(), "Falta: será feito na instalação"});
-    g_checks.push_back({"Upscaler de IA (Real-ESRGAN)", exists(path("third_party\\realesrgan")), "Falta: será baixado"});
+    g_checks.push_back({"Upscaler de IA (Real-ESRGAN)", exists(path("third_party\\realesrgan")),
+                        g.inst_tex ? "Falta: será baixado" : "Não se aplica (sem texturas 4K)"});
     g_checks.push_back({"FFmpeg (texturas e música)", exists(path("third_party\\ffmpeg")), "Falta: será baixado"});
     g_checks.push_back({"Remix da música de batalha", exists(path("port\\Kongo\\build-release\\music\\battle_remix.kbgm")),
                         exists(path("music\\battle_remix.mp3")) ? "Falta: será feito na instalação" : "Falta music\\battle_remix.mp3 (toca a original)"});
-    g_checks.push_back({"Texturas 4K", have_tex4k(), "Falta: será feito na instalação"});
+    g_checks.push_back({"Texturas 4K", have_tex4k(), g.inst_tex ? "Falta: será feito na instalação" : "Não serão feitas (opção desligada)"});
     g_checks.push_back({"DLSS (NVIDIA RTX)", have_dlss_files(), g_rtx ? "Falta: será baixado" : "Não se aplica (sem placa RTX)"});
     g_checks.push_back({"AMD FSR (FidelityFX)", have_fsr_files(), "Falta: será baixado"});
 }
@@ -513,7 +533,7 @@ static void install_start() {
     }
     g_istate = 1;
     std::string cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + path("tools\\install_run.ps1") +
-                      "\" -Disc \"" + g.disc + "\"";
+                      "\" -Disc \"" + g.disc + "\"" + (g.inst_tex ? "" : " -NoTextures");
     std::thread(install_thread, cmd).detach();
 }
 static void install_cancel() {
@@ -817,6 +837,18 @@ static void tab_install() {
         SDL_ShowOpenFileDialog([](void *, const char *const *files, int) {
             if (files && files[0]) { snprintf(buf, sizeof buf, "%s", files[0]); g.disc = buf; save(); }
         }, NULL, SDL_GetKeyboardFocus(), flt, 1, NULL, false);
+    }
+    ImGui::Spacing();
+    {  // what the install makes (install_run.ps1 -NoTextures when unticked)
+        bool it = g.inst_tex;
+        ImGui::BeginDisabled(g_istate == 1);
+        if (ImGui::Checkbox(T("Gerar as texturas em 4K (upscaling por IA)"), &it)) { g.inst_tex = it; save(); refresh_checks(); }
+        ImGui::EndDisabled();
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", T(g.inst_tex ? "Leva bem mais tempo e precisa de uns 20 GB livres e de Vulkan na placa de vídeo."
+                                               : "Instala só o jogo, com as texturas originais: mais rápido e uns 4 GB livres. "
+                                                 "Dá para gerar as texturas depois, marcando a opção e clicando em Reparar / atualizar."));
+        ImGui::PopTextWrapPos();
     }
     ImGui::Spacing();
     ImGui::Text("%s", T("O que este PC tem"));

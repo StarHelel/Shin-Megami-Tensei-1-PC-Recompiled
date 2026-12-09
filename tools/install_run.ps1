@@ -45,7 +45,8 @@ $psha = (Get-FileHash -Algorithm SHA1 $Patch).Hash.ToLower()
 if ($psha -ne $profile.translation.patch_sha1) { Fail "O patch '$Patch' não é a tradução inglesa v1.1 esperada (SHA-1 $psha)." }
 Write-Output "ok: disco e patch conferem"
 # space: PSXRecomp + toolchain (~2 GB), the program (~1 GB), 4K textures (~3 GB) plus their work files while they are made
-$needGB = if (Test-Path "$root\textures\SLPS-03170\replacements") { 4 } else { 20 }
+# (-NoTextures, the launcher's "Gerar as texturas em 4K" unticked: the program only, with the game's own textures)
+$needGB = if ($NoTextures -or (Test-Path "$root\textures\SLPS-03170\replacements")) { 4 } else { 20 }
 $freeGB = Get-FreeGB $root
 if ($freeGB -lt $needGB) { Fail "Pouco espaço livre no disco da pasta do Kongo: $freeGB GB; a instalação precisa de uns $needGB GB." }
 Write-Output "ok: $freeGB GB livres"
@@ -104,6 +105,9 @@ Run $python @('-I', "$root\tools\upstream\patch_d3d12_fmv_hd.py", "$root\third_p
 Run $python @('-I', "$root\tools\upstream\patch_d3d12_scale.py", "$root\third_party\psxrecomp")
 Run $python @('-I', "$root\tools\upstream\patch_msvc_abi.py", "$root\third_party\psxrecomp")
 Run $python @('-I', "$root\tools\upstream\patch_hd_savestate_texupload.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_uwp_desktop_apis.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_uwp_file_anchors.py", "$root\third_party\psxrecomp")
+Run $python @('-I', "$root\tools\upstream\patch_uwp_perf.py", "$root\third_party\psxrecomp")
 # fmt 9.1 (bundled by PSXRecomp) rejects its own format strings as consteval under clang 22: [KONGO] T011
 $env:CXXFLAGS = '-DFMT_CONSTEVAL='
 
@@ -125,6 +129,8 @@ Run $python @("$root\third_party\psxrecomp\psxrecomp_cli.py", 'rebuild', '--conf
 Write-Output '@@STEP upscaler'
 foreach ($f in $deps.files | Where-Object { -not $_.when }) {
     $dst = "$root\$($f.unzip)"
+    # without textures only FFmpeg is needed (the battle music remix); the AI tools (Real-ESRGAN, RIFE) are skipped
+    if ($NoTextures -and $f.unzip -ne 'third_party/ffmpeg') { Write-Output "pulado: $($f.name) (instalação sem texturas 4K)"; continue }
     if (Test-Path $dst) { Write-Output "ok: $($f.name)"; continue }
     $zip = "$root\build\dl_" + [IO.Path]::GetFileName($f.url)
     Download $f.url $zip

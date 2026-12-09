@@ -25,7 +25,7 @@ seu próprio disco. O jogo é recompilado **no seu PC** durante a instalação.
 - Windows 10 ou 11, 64 bits.
 - Placa de vídeo com **DirectX 12** e **Vulkan** (qualquer placa NVIDIA, AMD ou Intel dos últimos anos, com o
   driver atualizado). O Vulkan é usado só na instalação, pelo upscaler de IA das texturas.
-- Uns **20 GB livres** no disco onde fica esta pasta, e internet durante a instalação.
+- Uns **20 GB livres** no disco onde fica esta pasta (uns **4 GB** sem as texturas 4K), e internet durante a instalação.
 - O `.cue`/`.bin` do **seu** disco japonês (SLPS-03170) e o patch `ShinMegamiTenseiPS1_English_v1.1.xdelta`.
 
 Python 3.11+, Git, PSXRecomp, a toolchain (clang, CMake, Ninja), o upscaler de IA, o FFmpeg, o AMD FSR e, em placas
@@ -41,6 +41,8 @@ de começar, o que o PC já tem e o que falta. Se ela apontar falta de DirectX 1
 4. Clique em **Instalar**. O instalador confere o disco (SHA-1) antes de baixar qualquer coisa, aplica a tradução
    numa **cópia** do disco (o seu arquivo não é alterado), recompila o jogo e gera as texturas 4K por IA.
    Demora: a etapa das texturas é a mais longa. O registro completo fica em `build\install.log`.
+   Para instalar só o jogo, com as texturas originais (bem mais rápido, sem precisar de Vulkan), desmarque
+   **Gerar as texturas em 4K** antes de clicar em Instalar. Dá para gerá-las depois: marque e clique em **Reparar / atualizar**.
 5. Clique em **JOGAR**.
 
 Se algo falhar, a instalação para com a explicação; rodar de novo continua de onde parou (o que já está pronto é pulado).
