@@ -86,6 +86,11 @@ template <class T> static void release(T *&p) {
 // ---------------------------------------------------------------- device, queue, command list
 static SDL_Window *s_win;
 static HWND s_hwnd;
+#ifdef KONGO_UWP
+// [KONGO] T075 phase 4: a UWP app has no HWND; it presents into its CoreWindow (sdl3_uwp exposes it as an IUnknown*)
+#include "kongo_uwp.h"
+static IUnknown *s_corewin;
+#endif
 static IDXGIFactory4 *s_factory;
 static ID3D12Device *s_dev;
 static ID3D12CommandQueue *s_queue;
@@ -97,6 +102,18 @@ static UINT64 s_fence_val;
 static HANDLE s_fence_ev;
 static bool s_work_pending;
 static ID3D12InfoQueue *s_info;   // debug layer only
+
+// [KONGO] T075: two frames in flight. Every present used to drain the GPU (gpu_sync) before the emulation thread went
+// on, so a frame cost CPU time + GPU time: on the Xbox One X (4x, Jaguar CPU) 44-50 FPS, and ~25 in movies, with the
+// thread "100% busy" waiting on the fence. Now the CPU-written memory (command allocator, upload ring, vertex buffers)
+// is split in two halves; after Present the next frame records into the other half, waiting only for the frame that
+// last used it (two presents ago). gpu_sync (readbacks, resizes, evictions, overflow) still drains everything.
+// KONGO_D3D12_SYNC_PRESENT=1 brings the old drain-every-present back (A/B checks).
+static ID3D12CommandAllocator *s_allocs[2];
+static UINT64 s_slot_fence[2];
+static int s_frame;                  // half the current frame records into
+static uint32_t s_vlo, s_vlim, s_tlo, s_tlim;   // vertex buffer halves [lo, lim)
+static UINT64 s_ring_lo, s_ring_lim;            // upload ring half
 
 static ID3D12RootSignature *s_rs_gfx, *s_rs_cs;
 static ID3D12PipelineState *s_pso_pack, *s_pso_present;
@@ -213,7 +230,7 @@ typedef struct { float src_rect[4]; int linear; } PresentPush;
 static ID3D12PipelineState *s_pipe[PIPE_PROGS * PIPE_BLENDS * PIPE_STENCILS * PIPE_CMASKS];
 
 typedef struct { float x, y, r, g, b, a; } Vert;   // GEO vertex, stride 24
-#define VBUF_VERTS 65536
+#define VBUF_VERTS 131072   // two halves (frames in flight), 65536 each
 static ID3D12Resource *s_vbuf;
 static Vert *s_vmap;
 static uint32_t s_vcount, s_vbase;
@@ -226,7 +243,7 @@ static float s_pq[3];
 
 #define TEXV 24   // 19 native + HD origin u/v, source w/h, alpha mode (T076)
 typedef struct { float v[TEXV]; } TexVert;
-#define TBUF_VERTS 24576
+#define TBUF_VERTS 49152    // two halves, 24576 each
 static ID3D12Resource *s_tbuf;
 static TexVert *s_tmap;
 static uint32_t s_tcount, s_tbase;
@@ -376,7 +393,7 @@ static ID3D12Resource *make_buffer(UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RES
 // Upload space: returns the CPU pointer, the buffer and the offset inside it (aligned to `align`).
 // May call gpu_sync, so callers allocate before they start recording a pass.
 static uint8_t *ring_alloc(UINT64 bytes, UINT64 align, ID3D12Resource **buf, UINT64 *off) {
-    if (bytes > RING_BYTES / 2) {
+    if (bytes > RING_BYTES / 4) {   // more than half of this frame's half: a buffer of its own
         if (s_dedicated_n >= DEDICATED_MAX || s_dedicated_bytes + bytes > DEDICATED_BYTES_MAX) gpu_sync();
         ID3D12Resource *r = make_buffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
         if (!r) return nullptr;
@@ -389,9 +406,9 @@ static uint8_t *ring_alloc(UINT64 bytes, UINT64 align, ID3D12Resource **buf, UIN
         return (uint8_t *)p;
     }
     UINT64 o = (s_ring_off + align - 1) & ~(align - 1);
-    if (o + bytes > RING_BYTES) {
+    if (o + bytes > s_ring_lim) {
         gpu_sync();
-        o = 0;
+        o = (s_ring_off + align - 1) & ~(align - 1);   // the start of this frame's half
     }
     s_ring_off = o + bytes;
     *buf = s_ring;
@@ -422,19 +439,72 @@ static void submit(void) {
     s_work_pending = true;
 }
 
+// [KONGO] T075: how long the emulation thread waits for the GPU, logged every 5 s with the presents and full drains
+// (a slow stretch on the One X: GPU-bound when the wait is large, CPU-bound when it is near zero)
+static LONGLONG s_wm_wait, s_wm_start, s_wm_freq;
+static int s_wm_presents, s_wm_cpu_presents, s_wm_drains, s_wm_readbacks;
+static long long s_wm_geo, s_wm_geo_v, s_wm_tex, s_wm_tex_v, s_wm_packs, s_wm_pack_px, s_wm_ups, s_wm_up_px, s_wm_fills,
+    s_wm_fill_px, s_wm_copies, s_wm_copy_px;
+static void fence_wait(UINT64 val) {
+    if (s_fence->GetCompletedValue() >= val) return;
+    LARGE_INTEGER a, b;
+    QueryPerformanceCounter(&a);
+    s_fence->SetEventOnCompletion(val, s_fence_ev);
+    WaitForSingleObject(s_fence_ev, INFINITE);
+    QueryPerformanceCounter(&b);
+    s_wm_wait += b.QuadPart - a.QuadPart;
+}
+static void wait_meter_present(void) {
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (!s_wm_freq) {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        s_wm_freq = f.QuadPart;
+        s_wm_start = now.QuadPart;
+    }
+    s_wm_presents++;
+    if (now.QuadPart - s_wm_start < s_wm_freq * 5) return;
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("KONGO_D3D12_WAIT_REPORT"); on = !(e && e[0] == '0'); }
+    if (on)
+        dlog("5 s: %d presents (%d 24-bit/CPU), GPU wait %.0f ms, full drains %d (VRAM readbacks %d)", s_wm_presents,
+             s_wm_cpu_presents, 1000.0 * (double)s_wm_wait / (double)s_wm_freq, s_wm_drains, s_wm_readbacks);
+    s_wm_start = now.QuadPart;
+    s_wm_wait = 0;
+    if (on)
+        dlog("    geometry %lld batches %lld verts, textured %lld batches %lld verts, packs %lld (%lld px), uploads %lld (%lld px), "
+             "fills %lld (%lld px), copies %lld (%lld px)", s_wm_geo, s_wm_geo_v, s_wm_tex, s_wm_tex_v, s_wm_packs,
+             s_wm_pack_px, s_wm_ups, s_wm_up_px, s_wm_fills, s_wm_fill_px, s_wm_copies, s_wm_copy_px);
+    s_wm_geo = s_wm_geo_v = s_wm_tex = s_wm_tex_v = s_wm_packs = s_wm_pack_px = s_wm_ups = s_wm_up_px = 0;
+    s_wm_fills = s_wm_fill_px = s_wm_copies = s_wm_copy_px = 0;
+    s_wm_presents = s_wm_cpu_presents = s_wm_drains = s_wm_readbacks = 0;
+}
+
 static void wait_idle(void) {
     s_queue->Signal(s_fence, ++s_fence_val);
-    if (s_fence->GetCompletedValue() < s_fence_val) {
-        s_fence->SetEventOnCompletion(s_fence_val, s_fence_ev);
-        WaitForSingleObject(s_fence_ev, INFINITE);
-    }
+    fence_wait(s_fence_val);
 }
 
 // Drain all submitted work, then recycle the allocator, the upload ring and the vertex cursors. An open (unflushed)
 // batch's vertices move to offset 0 so its eventual draw stays contiguous (as in the Vulkan backend).
+// The halves of frame slot f; the cursors restart there (nothing of an open batch may be pending).
+static void set_half(int f) {
+    s_vlo = f ? VBUF_VERTS / 2 : 0;
+    s_vlim = s_vlo + VBUF_VERTS / 2;
+    s_tlo = f ? TBUF_VERTS / 2 : 0;
+    s_tlim = s_tlo + TBUF_VERTS / 2;
+    s_ring_lo = f ? RING_BYTES / 2 : 0;
+    s_ring_lim = s_ring_lo + RING_BYTES / 2;
+    s_vbase = s_vlo;
+    s_tbase = s_tlo;
+    s_ring_off = s_ring_lo;
+}
+
 static void gpu_sync(void) {
     submit();
     if (s_work_pending) {
+        s_wm_drains++;
         wait_idle();
         s_alloc->Reset();
         s_work_pending = false;
@@ -442,15 +512,37 @@ static void gpu_sync(void) {
     for (int i = 0; i < s_dedicated_n; i++) release(s_dedicated[i]);
     s_dedicated_n = 0;
     s_dedicated_bytes = 0;
-    s_ring_off = 0;
+    s_ring_off = s_ring_lo;
     if (s_vmap) {
-        if (s_vcount && s_vbase) memmove(s_vmap, s_vmap + s_vbase, (size_t)s_vcount * sizeof(Vert));
-        s_vbase = 0;
+        if (s_vcount && s_vbase != s_vlo) memmove(s_vmap + s_vlo, s_vmap + s_vbase, (size_t)s_vcount * sizeof(Vert));
+        s_vbase = s_vlo;
     }
     if (s_tmap) {
-        if (s_tcount && s_tbase) memmove(s_tmap, s_tmap + s_tbase, (size_t)s_tcount * sizeof(TexVert));
-        s_tbase = 0;
+        if (s_tcount && s_tbase != s_tlo) memmove(s_tmap + s_tlo, s_tmap + s_tbase, (size_t)s_tcount * sizeof(TexVert));
+        s_tbase = s_tlo;
     }
+    drain_debug_messages();
+}
+
+// After a Present: the next frame records into the other half once the frame that last used it (two presents ago) has
+// left the GPU. Anything still open (a batch, big dedicated uploads) falls back to the full drain.
+static void frame_end(void) {
+    static int sync_present = -1;
+    if (sync_present < 0) {
+        const char *e = getenv("KONGO_D3D12_SYNC_PRESENT");
+        sync_present = (e && e[0] == '1') ? 1 : 0;
+        dlog("frames in flight: %s", sync_present ? "off (KONGO_D3D12_SYNC_PRESENT)" : "2");
+    }
+    wait_meter_present();
+    if (sync_present || s_cl_open || s_vcount || s_tcount || s_dedicated_n) { gpu_sync(); return; }
+    s_queue->Signal(s_fence, ++s_fence_val);
+    s_slot_fence[s_frame] = s_fence_val;
+    s_frame ^= 1;
+    const UINT64 need = s_slot_fence[s_frame];
+    if (need) fence_wait(need);
+    s_alloc = s_allocs[s_frame];
+    s_alloc->Reset();
+    set_half(s_frame);
     drain_debug_messages();
 }
 
@@ -751,10 +843,14 @@ static int s_sc_w, s_sc_h;
 static bool s_tearing;
 
 static void client_size(int *w, int *h) {
+#ifdef KONGO_UWP
+    SDL_GetWindowSizeInPixels(s_win, w, h);
+#else
     RECT r = {};
     GetClientRect(s_hwnd, &r);
     *w = r.right - r.left;
     *h = r.bottom - r.top;
+#endif
 }
 static void get_back_buffers(void) {
     for (int i = 0; i < s_nbuf; i++) {
@@ -784,6 +880,9 @@ static int create_swapchain(void) {
     d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     d.Flags = s_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     HRESULT hr = S_OK;
+#ifdef KONGO_UWP
+    s_fsr_fg = false;  // the FidelityFX FG proxy swapchain needs an HWND (T075: CoreWindow FG is still to do)
+#endif
     if (s_fsr_fg) {
         // [KONGO] T075: FSR frame generation presents through its own proxy swapchain
         s_nbuf = 3;
@@ -800,13 +899,20 @@ static int create_swapchain(void) {
         s_nbuf = 2;
         d.BufferCount = (UINT)s_nbuf;
         IDXGISwapChain1 *sc1 = nullptr;
+#ifdef KONGO_UWP
+        hr = s_factory->CreateSwapChainForCoreWindow(s_queue, s_corewin, &d, nullptr, &sc1);
+        if (FAILED(hr)) return die("CreateSwapChainForCoreWindow failed", hr);
+#else
         hr = s_factory->CreateSwapChainForHwnd(s_queue, s_hwnd, &d, nullptr, nullptr, &sc1);
         if (FAILED(hr)) return die("CreateSwapChainForHwnd failed", hr);
+#endif
         hr = sc1->QueryInterface(IID_PPV_ARGS(&s_sc));
         release(sc1);
         if (FAILED(hr)) return die("IDXGISwapChain3 unavailable", hr);
     }
+#ifndef KONGO_UWP
     s_factory->MakeWindowAssociation(s_hwnd, DXGI_MWA_NO_ALT_ENTER);
+#endif
     s_sc_w = w;
     s_sc_h = h;
     get_back_buffers();
@@ -871,6 +977,8 @@ static int create_render_targets(void) {
     if (!s_vbuf || !s_tbuf) return 0;
     s_vbuf->Map(0, nullptr, (void **)&s_vmap);
     s_tbuf->Map(0, nullptr, (void **)&s_tmap);
+    s_vcount = s_tcount = 0;
+    set_half(s_frame);
     gpu_sync();
     s_ready = 1;
     // CPU VRAM writes made before the device existed only reached the CPU array: seed one full upload.
@@ -923,8 +1031,13 @@ static int init_device(void) {
     q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     hr = s_dev->CreateCommandQueue(&q, IID_PPV_ARGS(&s_queue));
     if (FAILED(hr)) return die("CreateCommandQueue failed", hr);
-    hr = s_dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&s_alloc));
-    if (FAILED(hr)) return die("CreateCommandAllocator failed", hr);
+    for (int i = 0; i < 2; i++) {
+        hr = s_dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&s_allocs[i]));
+        if (FAILED(hr)) return die("CreateCommandAllocator failed", hr);
+        s_slot_fence[i] = 0;
+    }
+    s_frame = 0;
+    s_alloc = s_allocs[0];
     hr = s_dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, s_alloc, nullptr, IID_PPV_ARGS(&s_cl));
     if (FAILED(hr)) return die("CreateCommandList failed", hr);
     s_cl->Close();
@@ -955,6 +1068,7 @@ static int init_device(void) {
     s_ring = make_buffer(RING_BYTES, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
     if (!s_ring) return 0;
     s_ring->Map(0, nullptr, (void **)&s_ring_map);
+    set_half(s_frame);
     return 1;
 }
 
@@ -1002,7 +1116,9 @@ static void d3d_shutdown(void) {
     release(s_heap_rtv);
     release(s_heap_dsv);
     release(s_cl);
-    release(s_alloc);
+    release(s_allocs[0]);
+    release(s_allocs[1]);
+    s_alloc = nullptr;
     release(s_fence);
     if (s_fence_ev) { CloseHandle(s_fence_ev); s_fence_ev = nullptr; }
     release(s_queue);
@@ -1015,8 +1131,14 @@ static void d3d_shutdown(void) {
 
 static int d3d_init_context(SDL_Window *win) {
     s_win = win;
+#ifdef KONGO_UWP
+    s_corewin = (IUnknown *)SDL_GetPointerProperty(SDL_GetWindowProperties(win), KONGO_PROP_WINDOW_COREWINDOW_POINTER,
+                                                   nullptr);
+    if (!s_corewin) return die("no CoreWindow for the SDL window", E_FAIL);
+#else
     s_hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
     if (!s_hwnd) return die("no HWND for the SDL window", E_FAIL);
+#endif
     bool ok = init_device() && (fsr_load(), true) && create_root_signatures() && create_fixed_pipelines() && create_swapchain();
     // Scale-sized targets (VRAM colour, depth/stencil, scratch: ~0.5 GiB at 9x, ~1.5 GiB at 16x): a GPU without the
     // memory steps the scale down instead of losing the renderer.
@@ -1316,6 +1438,8 @@ static void pack_flush(void) {
     int x = s_pack_dirty.x0, y = s_pack_dirty.y0;
     int w = s_pack_dirty.x1 - s_pack_dirty.x0 + 1;
     int h = s_pack_dirty.y1 - s_pack_dirty.y0 + 1;
+    s_wm_packs++;
+    s_wm_pack_px += (long long)w * h;
     rect_clear(&s_pack_dirty);
     if (s_hd_native && s_vram) {
         // Native authority (T076): the raw mirror takes the SW rasterizer's exact words; the hr image holds HD pixels.
@@ -1409,6 +1533,8 @@ static void flush_cpu_upload(void) {
     for (int i = 0; i < nrects; i++) {
         UINT64 w = (UINT64)(rects[i].x1 - rects[i].x0 + 1), h = (UINT64)(rects[i].y1 - rects[i].y0 + 1);
         raw_bytes += ((w * 2 + 255) & ~255ull) * h + 512;
+        s_wm_ups++;
+        s_wm_up_px += (long long)(w * h);
         rgba_bytes += ((w * 4 + 255) & ~255ull) * h + 512;
     }
     ID3D12Resource *rbuf = nullptr, *ubuf = nullptr;
@@ -1484,6 +1610,7 @@ static void ensure_cpu(void) {
     src.pResource = s_raw.res;
     cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     to(cl, &s_raw, ST_SRV);
+    s_wm_readbacks++;
     gpu_sync();
     void *p = nullptr;
     D3D12_RANGE rr = {0, (SIZE_T)VRAM_W * VRAM_H * 2};
@@ -1549,6 +1676,8 @@ static void wide_pass_begin(ID3D12GraphicsCommandList *cl) {
 static void flush_geometry(void) {
     if (s_vcount == 0 || !s_ready) return;
     uint32_t base = s_vbase, n = s_vcount;
+    s_wm_geo++;
+    s_wm_geo_v += n;
     s_vbase += n;
     s_vcount = 0;
     int semi = s_geo_semi, blend = (semi < 0) ? 0 : (semi + 1);
@@ -1605,9 +1734,9 @@ static inline void push_vert(float x, float y, const float rgb[3]) {
     rect_add(&s_geo_bbox, (int)floorf(x), (int)floorf(y), (int)ceilf(x), (int)ceilf(y));
 }
 static void ensure_room(uint32_t need) {
-    if (s_vbase + s_vcount + need > VBUF_VERTS) {
+    if (s_vbase + s_vcount + need > s_vlim) {
         flush_geometry();
-        if (s_vbase + need > VBUF_VERTS) gpu_sync();
+        if (s_vbase + need > s_vlim) gpu_sync();
     }
 }
 static void geo_prim_begin(void) {
@@ -1766,6 +1895,8 @@ static int tex_cpu_draw_after(void) {
 
 // ---------------------------------------------------------------- backend vtable: VRAM transfers
 static void b_fill_rect(int x, int y, int w, int h, uint16_t color) {
+    s_wm_fills++;
+    s_wm_fill_px += (long long)w * h;
     depth24_upload_policy();
     sw_fill_rect(x, y, w, h, color);
     if (!s_ctx_ok) return;
@@ -1963,6 +2094,8 @@ static void tex_draw_passes(ID3D12GraphicsCommandList *cl, TexPush *tp, int semi
 static void flush_tex_batch(void) {
     if (s_tcount == 0 || !s_ready) return;
     uint32_t base = s_tbase, n = s_tcount;
+    s_wm_tex++;
+    s_wm_tex_v += n;
     s_tbase += n;
     s_tcount = 0;
     int semi = s_tb_semi, blend = (semi < 0) ? 0 : (semi + 1);
@@ -2032,9 +2165,9 @@ static void gpu_textured_triangle(const int *xs, const int *ys, const int *us, c
          s_texfilter != s_tb_filter || twx != s_tb_twin[0] || twy != s_tb_twin[1] || tox != s_tb_twin[2] ||
          toy != s_tb_twin[3]))
         flush_tex_batch();
-    if (s_tbase + s_tcount + 3 > TBUF_VERTS) {
+    if (s_tbase + s_tcount + 3 > s_tlim) {
         flush_tex_batch();
-        if (s_tbase + 3 > TBUF_VERTS) gpu_sync();
+        if (s_tbase + 3 > s_tlim) gpu_sync();
     }
     if (s_tcount == 0) {
         s_tb_semi = semi; s_tb_mask = s_mask_set; s_tb_check = s_mask_check; s_tb_filter = s_texfilter;
@@ -2149,6 +2282,8 @@ static void b_draw_textured_rect_scaled(int x, int y, int w, int h, int u0, int 
 // VRAM->VRAM copy: copy the source hr region to scratch (resolves overlap), then blit scratch -> dest with the
 // STP/mask split.
 static void b_copy_rect(int sx, int sy, int dx, int dy, int w, int h) {
+    s_wm_copies++;
+    s_wm_copy_px += (long long)w * h;
     if (!s_ctx_ok || w <= 0 || h <= 0) return;
     depth24_upload_policy();
     flush_cpu_upload();
@@ -2574,6 +2709,7 @@ static void present_frame(int slot, const int dst[4], const float uv[4], int lin
             drain_debug_messages();
         }
     }
+    frame_end();   // [KONGO] T075: the next frame records while the GPU draws this one
 }
 
 static int d3d_present_vram(int disp_x, int disp_y, int w, int h, int linear, int force_4_3) {
@@ -2583,7 +2719,6 @@ static int d3d_present_vram(int disp_x, int disp_y, int w, int h, int linear, in
     flush_geometry();
     ID3D12GraphicsCommandList *cl = cmd();
     to(cl, &s_vram_tex, ST_SRV);
-    gpu_sync();
     int dst[4];
     letterbox(s_sc_w, s_sc_h, force_4_3 ? 4 : s_aspect_num, force_4_3 ? 3 : s_aspect_den, dst);
     const float uv[4] = {disp_x / (float)VRAM_W, disp_y / (float)VRAM_H, (disp_x + w) / (float)VRAM_W,
@@ -2596,7 +2731,6 @@ static void d3d_present_blank(void) {
     if (!s_ctx_ok) return;
     flush_tex_batch();
     flush_geometry();
-    gpu_sync();
     const int dst[4] = {0, 0, 0, 0};
     const float uv[4] = {0, 0, 0, 0};
     present_frame(-1, dst, uv, 0);
@@ -2608,10 +2742,11 @@ static void cpres_free(void) { free_tex(&s_cpres); }
 
 static void d3d_present_cpu(const uint32_t *pixels, int src_w, int src_h, int linear, int force_4_3) {
     if (!s_ctx_ok || !pixels || src_w <= 0 || src_h <= 0) { d3d_present_blank(); return; }
+    s_wm_cpu_presents++;
     flush_tex_batch();
     flush_geometry();
-    gpu_sync();
     if (s_cpres.w != src_w || s_cpres.h != src_h) {
+        gpu_sync();   // the old texture (and its descriptor) may still be read by a frame in flight
         cpres_free();
         if (!make_tex(&s_cpres, DXGI_FORMAT_B8G8R8A8_UNORM, src_w, src_h, D3D12_RESOURCE_FLAG_NONE,
                       D3D12_RESOURCE_STATE_COPY_DEST, nullptr)) {

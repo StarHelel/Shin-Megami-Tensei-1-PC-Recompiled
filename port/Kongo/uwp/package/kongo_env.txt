@@ -1,0 +1,4 @@
+# Kongo UWP: environment defaults shipped in the package (one KEY=VALUE per line). A kongo_env.txt in LocalState is
+# read after this one and wins. Test builds: the sampling profiler on (LocalState\profile.txt every 10 s); empty this
+# file for a release.
+KONGO_PROFILE=1

@@ -180,6 +180,17 @@ IDXGISwapChain4 *g_swap;  // the proxy, for destroy()
 
 void prefer_fsr3(bool on) { g_prefer3 = on; }
 
+// [KONGO] T075: a UWP app loads its own DLLs with LoadPackagedLibrary (a name in the package), the documented way on
+// Xbox; elsewhere the absolute path beside the exe.
+static HMODULE load_dll(const wchar_t *path) {
+#ifdef KONGO_UWP
+    const wchar_t *name = wcsrchr(path, L'\\');
+    return LoadPackagedLibrary(name ? name + 1 : path, 0);
+#else
+    return LoadLibraryW(path);
+#endif
+}
+
 bool load(ID3D12Device *dev, unsigned vendor_id, bool want_aa, bool want_fg) {
     g_dev = dev;
     wchar_t dir[MAX_PATH], path[MAX_PATH + 64];
@@ -198,20 +209,20 @@ bool load(ID3D12Device *dev, unsigned vendor_id, bool want_aa, bool want_fg) {
     }
     if (want_aa) {
         swprintf(path, MAX_PATH + 64, L"%lsamd_fidelityfx_upscaler_dx12.dll", dir);
-        HMODULE m = LoadLibraryW(path);
+        HMODULE m = load_dll(path);
         if (!m) LOG("amd_fidelityfx_upscaler_dx12.dll not found: no FSR\n");
         else if (!amd) patch(m, P_FP8, P_INT8_LITE);
         want_aa = m != nullptr;
     }
     if (want_fg) {
         swprintf(path, MAX_PATH + 64, L"%lsamd_fidelityfx_framegeneration_dx12.dll", dir);
-        HMODULE m = LoadLibraryW(path);
+        HMODULE m = load_dll(path);
         if (!m) LOG("amd_fidelityfx_framegeneration_dx12.dll not found: no FSR frame generation\n");
         else if (!amd) patch(m, P_MLFG, P_MLFG_SC);
         want_fg = m != nullptr;
     }
     swprintf(path, MAX_PATH + 64, L"%lsamd_fidelityfx_loader_dx12.dll", dir);
-    HMODULE ld = LoadLibraryW(path);
+    HMODULE ld = load_dll(path);
     if (!ld) { LOG("amd_fidelityfx_loader_dx12.dll not found: no FSR\n"); return false; }
     p_create = (PfnFfxCreateContext)(void *)GetProcAddress(ld, "ffxCreateContext");
     p_destroy = (PfnFfxDestroyContext)(void *)GetProcAddress(ld, "ffxDestroyContext");
