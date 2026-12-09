@@ -65,7 +65,14 @@ foreach ($w in $deps.winget) {
         Fail "$($w.id) foi instalado mas não foi encontrado; reinicie o Windows e rode a instalação de novo."
     }
 }
-$python = Get-PythonExe
+$python = $null
+foreach ($l in @(Get-PythonExe -Log)) { if ("$l" -like 'pulado:*') { Write-Output $l } else { $python = "$l" } }
+if (-not $python -or -not (Test-Path -LiteralPath $python)) { Fail 'Python 3.11 ou mais novo não encontrado (um Python mais antigo não serve). Reinicie o Windows e rode a instalação de novo.' }
+Write-Output "python: $python"
+# first on PATH for the rest of the install: the recompile's own scripts call "python" by name, and a broken or old
+# Python earlier on PATH would be the one they get
+$pyDir = Split-Path -Parent $python
+$env:PATH = "$pyDir;$pyDir\Scripts;$env:PATH"
 
 # ---- 2. English translation applied to a copy of the disc (requirement: text JP -> EN during install)
 Write-Output '@@STEP translation'

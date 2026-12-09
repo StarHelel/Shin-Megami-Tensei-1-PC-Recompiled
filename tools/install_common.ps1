@@ -3,20 +3,42 @@ function Refresh-Path {
     $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
 }
 function Test-PythonOk([string]$exe) {
-    # PSXRecomp's psxrecomp_cli.py needs Python 3.11 or newer; an older Python on PATH must not be picked
-    & $exe -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>$null | Out-Null
-    return $LASTEXITCODE -eq 0
+    # The interpreter behind $exe when it runs and is 3.11 or newer (PSXRecomp's psxrecomp_cli.py needs it), else $null.
+    # A broken Python must be skipped, not end the install: a venv whose pyvenv.cfg is gone prints "No pyvenv.cfg file"
+    # on stderr and exits, and under the install's ErrorActionPreference 'Stop' that stderr line was a terminating error
+    # ("@@FAIL Erro inesperado: No pyvenv.cfg file", 2026-12-09). Here only the exit code and the output decide.
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $exe -c 'import sys; print(sys.executable if sys.version_info >= (3, 11) else str())' 2>$null
+        if ($LASTEXITCODE -ne 0) { return $null }
+        $real = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ })[-1]
+        if ($real -and (Test-Path -LiteralPath $real)) { return $real }
+    } catch {}
+    return $null
 }
-function Get-PythonExe {
+function Get-PythonCandidates {
     $cands = @()
-    foreach ($c in @('python', 'py')) {
-        $g = Get-Command $c -ErrorAction SilentlyContinue
-        # (the Microsoft Store "python" alias only opens the Store: skip WindowsApps stubs)
-        if ($g -and $g.Source -notlike '*WindowsApps*') { $cands += $g.Source }
+    # every python.exe on PATH, not only the first: an old or broken one may come before a good one
+    foreach ($c in @('python', 'python3', 'py')) {
+        foreach ($g in @(Get-Command $c -All -CommandType Application -ErrorAction SilentlyContinue)) {
+            # (the Microsoft Store "python" alias only opens the Store: skip WindowsApps stubs)
+            if ($g.Source -notlike '*WindowsApps*') { $cands += $g.Source }
+        }
     }
-    $cands += @(Get-ChildItem "$env:LOCALAPPDATA\Programs\Python" -Filter python.exe -Recurse -ErrorAction SilentlyContinue |
-        Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
-    foreach ($c in $cands) { if (Test-PythonOk $c) { return $c } }
+    foreach ($base in @("$env:LOCALAPPDATA\Programs\Python", "$env:ProgramFiles", "${env:ProgramFiles(x86)}")) {
+        if (-not $base -or -not (Test-Path -LiteralPath $base)) { continue }
+        $cands += @(Get-ChildItem -LiteralPath $base -Directory -Filter 'Python3*' -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending | ForEach-Object { "$($_.FullName)\python.exe" } | Where-Object { Test-Path -LiteralPath $_ })
+    }
+    return @($cands | Select-Object -Unique)
+}
+function Get-PythonExe([switch]$Log) {
+    # the real interpreter (py.exe resolved to the python.exe it runs), so every later step uses that same one
+    foreach ($c in Get-PythonCandidates) {
+        $real = Test-PythonOk $c
+        if ($real) { return $real }
+        if ($Log) { Write-Output "pulado: $c (não funciona ou é mais antigo que 3.11)" }
+    }
     return $null
 }
 function Get-BashExe {

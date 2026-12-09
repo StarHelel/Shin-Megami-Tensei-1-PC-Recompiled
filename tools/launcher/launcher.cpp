@@ -364,23 +364,36 @@ static bool run_ok(std::string cmd) {
     return rc == 0;
 }
 // PSXRecomp needs Python 3.11+: an older Python on PATH does not count (install_common.ps1 Get-PythonExe)
-static bool have_python() {
+static bool have_python() {  // the same search as install_common.ps1 Get-PythonExe: every candidate is run, not trusted
     static const char *ver = " -c \"import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)\"";
-    for (const char *exe : {"python.exe", "py.exe"}) {
-        char buf[MAX_PATH];
-        if (SearchPathA(NULL, exe, NULL, MAX_PATH, buf, NULL) && !strstr(buf, "WindowsApps") &&
-            run_ok(std::string("\"") + buf + "\"" + ver)) return true;
+    std::vector<std::string> cands;
+    // every python.exe / py.exe on PATH: an old or broken one (a venv without pyvenv.cfg) may come before a good one
+    if (const char *pe = getenv("PATH")) {
+        std::string all = pe;
+        size_t a = 0;
+        while (a <= all.size()) {
+            size_t b = all.find(';', a);
+            if (b == std::string::npos) b = all.size();
+            std::string d = all.substr(a, b - a);
+            a = b + 1;
+            if (d.empty() || d.find("WindowsApps") != std::string::npos) continue;  // (the Store alias opens the Store)
+            if (d.back() != '\\') d += '\\';
+            for (const char *exe : {"python.exe", "python3.exe", "py.exe"}) if (exists(d + exe)) cands.push_back(d + exe);
+        }
     }
-    char *la = getenv("LOCALAPPDATA");
-    if (!la) return false;
-    WIN32_FIND_DATAA fd;
-    const std::string base = std::string(la) + "\\Programs\\Python\\";
-    HANDLE h = FindFirstFileA((base + "Python3*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    bool ok = false;
-    do ok = run_ok("\"" + base + fd.cFileName + "\\python.exe\"" + ver); while (!ok && FindNextFileA(h, &fd));
-    FindClose(h);
-    return ok;
+    for (const char *env : {"LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"}) {
+        const char *v = getenv(env);
+        if (!v) continue;
+        const std::string base = std::string(v) + (strcmp(env, "LOCALAPPDATA") ? "\\" : "\\Programs\\Python\\");
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA((base + "Python3*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do if (exists(base + fd.cFileName + "\\python.exe")) cands.push_back(base + fd.cFileName + "\\python.exe");
+        while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    for (auto &c : cands) if (run_ok("\"" + c + "\"" + ver)) return true;
+    return false;
 }
 static bool have_d3d12() {  // a hardware DirectX 12 device at feature level 11.0 (what both renderers create)
     HMODULE m = LoadLibraryA("d3d12.dll");
