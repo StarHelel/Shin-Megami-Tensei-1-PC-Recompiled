@@ -147,6 +147,20 @@ foreach ($f in $deps.files | Where-Object { -not $_.when }) {
     Expand-Archive -Path $zip -DestinationPath $dst -Force
     Remove-Item $zip
 }
+# ESRGAN models for demons and characters (T081): downloaded from their authors' links, checked, converted to ncnn
+if (-not $NoTextures) {
+    foreach ($m in $deps.models) {
+        $out = "$root\third_party\realesrgan\models"
+        if ((Test-Path "$out\$($m.file).bin") -and (Test-Path "$out\$($m.file).param")) { Write-Output "ok: $($m.name)"; continue }
+        $pth = "$root\build\dl_$($m.file).pth"
+        Download $m.url $pth
+        if ((Get-FileHash $pth -Algorithm SHA256).Hash -ne $m.sha256) {
+            Remove-Item $pth; Fail "$($m.name): o arquivo baixado não confere (SHA-256 diferente do esperado)."
+        }
+        Run $python @('-I', "$root\tools\textures\esrgan_ncnn.py", $pth, $out, $m.file)
+        Remove-Item $pth
+    }
+}
 if (-not $NoTextures -and (Test-Path "$root\tools\textures\make_pack.py")) {
     Write-Output '@@STEP textures'
     Run $python @('-I', "$root\tools\textures\make_pack.py", $root)

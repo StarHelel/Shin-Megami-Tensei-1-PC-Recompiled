@@ -129,7 +129,9 @@ class Kinds(unittest.TestCase):
         self.assertEqual(self.kind("P4", 0x809000), "pixel")   # menu font + map tiles
         self.assertEqual(self.kind("P4", 0x5C000), "drawn")    # spell effects keep the AI
         self.assertEqual(self.kind("P8", 0x200000), "background")
-        self.assertEqual(self.kind("P4", 0x1600000), "drawn")  # demons
+        self.assertEqual(self.kind("P4", 0x1600000), "character")  # demons (T081)
+        self.assertEqual(self.kind("P4", 0x159A824), "character")  # first demon sprite
+        self.assertEqual(self.kind("P4", 0xB0880C), "drawn")       # automap tiles
 
 
 class RuntimePalettes(unittest.TestCase):
@@ -167,6 +169,59 @@ class ResultCheck(unittest.TestCase):
     def test_missing_or_wrong_size_fails(self):
         self.assertEqual(make_pack.mean_abs_diff(b"", b""), float("inf"))
         self.assertEqual(make_pack.mean_abs_diff(bytes(8), bytes(4)), float("inf"))
+
+    def test_hidden_colour_of_cutout_does_not_count(self):
+        # the original keeps palette colour 0 under a cut-out texel, the character recipe the filled sprite colour
+        orig = bytes([58, 60, 91, 0]) * 32 + bytes([200, 100, 30, 255]) * 32
+        new = bytes([200, 100, 30, 0]) * 32 + bytes([198, 101, 33, 255]) * 32
+        self.assertLess(make_pack.mean_abs_diff(make_pack.premultiplied(orig), make_pack.premultiplied(new)), 1.0)
+        blank = bytes(len(orig))
+        self.assertGreater(make_pack.mean_abs_diff(make_pack.premultiplied(orig), make_pack.premultiplied(blank)),
+                           make_pack.MAX_DIFF)
+
+
+class CharacterRecipe(unittest.TestCase):
+    """T081: demons and characters (cut-out filled before the AI, xBR steps for the alpha)."""
+
+    def test_fill_cutout_takes_nearest_sprite_colour(self):
+        # 3x1: sprite texel in the middle, cut-outs either side (black in the original)
+        rgba = bytes([0, 0, 0, 0, 200, 50, 10, 255, 0, 0, 0, 0])
+        self.assertEqual(make_pack.fill_cutout(rgba, 3, 1), bytes([200, 50, 10] * 3))
+
+    def test_fill_cutout_grows_ring_by_ring(self):
+        rgba = bytes([90, 90, 90, 255]) + bytes([0, 0, 0, 0]) * 4
+        self.assertEqual(make_pack.fill_cutout(rgba, 5, 1), bytes([90, 90, 90] * 5))
+
+    def test_fill_cutout_all_transparent_stays_black(self):
+        self.assertEqual(make_pack.fill_cutout(bytes(4 * 4), 2, 2), bytes(12))
+
+    def test_xbr_chain(self):
+        self.assertEqual(make_pack.xbr_chain(9), "xbr=3,xbr=3")  # the pack's recipe since 2026-12-07
+        self.assertEqual(make_pack.xbr_chain(2), "xbr=2")        # 480p test
+        self.assertEqual(make_pack.xbr_chain(8), "xbr=4,xbr=2")
+
+
+class EsrganNcnn(unittest.TestCase):
+    """T081: the ncnn network description and weight order shipped for the .pth converter."""
+
+    def test_param_and_order_match(self):
+        import esrgan_ncnn
+        with open(esrgan_ncnn.PARAM, encoding="ascii") as f:
+            convs = [l for l in f if l.startswith("Convolution")]
+        with open(esrgan_ncnn.ORDER, encoding="ascii") as f:
+            order = [l.strip() for l in f if l.strip()]
+        self.assertEqual(len(convs), 351)
+        self.assertEqual(len(order), len(convs))
+        self.assertEqual(order[0], "model.0")
+        self.assertEqual(len(set(order)), len(order))
+
+    def test_refuses_code_in_a_model_file(self):
+        import esrgan_ncnn, io, pickle
+        class Evil:
+            def __reduce__(self):
+                return (print, ("pwned",))
+        with self.assertRaises(pickle.UnpicklingError):
+            esrgan_ncnn._Unpickler(io.BytesIO(pickle.dumps(Evil())), {}).load()
 
 
 

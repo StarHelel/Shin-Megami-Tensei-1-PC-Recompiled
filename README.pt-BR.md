@@ -19,6 +19,9 @@ seu próprio disco. O jogo é recompilado **no seu PC** durante a instalação.
   batalha) dá para voltar à música original.
 - Base: [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp) (PolyForm Noncommercial).
 - AMD FSR 3.1 (FidelityFX SDK) e NVIDIA DLSS (Streamline): baixados dos sites oficiais durante a instalação.
+- Upscaling por IA dos demônios e personagens: os modelos ESRGAN [4x-Rebout](https://openmodeldb.info/models/4x-Rebout)
+  de LyonHrt (CC BY-NC-SA 4.0) e [4x-SGI](https://openmodeldb.info/models/4x-SGI) (GPL-3.0), baixados dos links dos
+  autores durante a instalação; as demais texturas usam o [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN).
 
 ## Requisitos
 

@@ -19,6 +19,9 @@ disc. The game is recompiled **on your PC** during installation.
   music) can switch back to the original music.
 - Base: [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp) (PolyForm Noncommercial).
 - AMD FSR 3.1 (FidelityFX SDK) and NVIDIA DLSS (Streamline): downloaded from the official sources during installation.
+- AI upscaling of demons and characters: the ESRGAN models [4x-Rebout](https://openmodeldb.info/models/4x-Rebout)
+  by LyonHrt (CC BY-NC-SA 4.0) and [4x-SGI](https://openmodeldb.info/models/4x-SGI) (GPL-3.0), downloaded from their
+  authors' links during installation; the rest of the textures use [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN).
 
 ## Requirements
 
