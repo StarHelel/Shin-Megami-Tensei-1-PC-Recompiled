@@ -17,10 +17,14 @@
  *                         record; s0 is multiplied there, so the "gained N EXP" message shows the real amount too.
  * 4. KONGO_CHEAT_MAG=1    Magnetite fixed at 9 999: the add/spend routine (0x8004C790) changes nothing, and the value
  *                         is written back every main-loop pass.
- * 5. KONGO_CHEAT_POINTS=1 5 attribute points per hero level instead of 1. After the EXP add the same loop sets the new
- *                         level, puts the levels gained in s0 and calls 0x8004DF34 (returning to 0x8011AF14) right
- *                         before storing s0 at 0x8012529A -- the points the stat screen hands out. s0 x5 there, hero
- *                         (combatant 0) only.
+ * 5. KONGO_CHEAT_POINTS=1 5 attribute points per level instead of 1, for every character that distributes them. After
+ *                         the EXP add the same loop sets the new level, puts the levels gained in s0 and calls
+ *                         0x8004DF34 (returning to 0x8011AF14) right before storing s0 at 0x8012529A -- the points the
+ *                         stat screen hands out. s0 x5 there. The loop walks every combatant record (index at
+ *                         0x1024 of its state, raised at 0x8011AFAC) that 0x8004CB88 accepts (record +0x0C bit
+ *                         0x4000: in the party), and each one that levels up goes to the same stat screen (state 0xA,
+ *                         0x8011B00C with 0x8012529A); the hero-only test of the first version left the partners at 1
+ *                         (user 2026-12-14).
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -92,7 +96,7 @@ static int exp_level(CPUState *cpu) {
 }
 
 static int level_points(CPUState *cpu) {
-    if (cpu->gpr[31] == SMT1_POINTS_RA && cpu->gpr[4] == 0 && psx_read_word(SMT1_POINTS_ST_PC) == SMT1_POINTS_ST_OP)
+    if (cpu->gpr[31] == SMT1_POINTS_RA && psx_read_word(SMT1_POINTS_ST_PC) == SMT1_POINTS_ST_OP)
         cpu->gpr[16] = (uint32_t)(int16_t)cpu->gpr[16] * POINTS_PER_LEVEL;
     return 0;  /* the original runs */
 }

@@ -62,8 +62,8 @@ static int smt1_load_image(CPUState *cpu) {
  * its current HP above it. They are drawn by the game's own panel routines, right after the battle draws that
  * enemy's status icon (task 0x801214B8, one per enemy, data +0x7C = combatant index): so they appear, hide and leave
  * exactly when the icons do. Each bar sits above its enemy's picture (3.), just over the picture's highest opaque row
- * (read from VRAM), never over the status icons; when the pictures overlap too much for that, the bars are stacked in
- * one column, first enemy on top.
+ * (read from VRAM), never over the status icons. From 4 enemies on the bar narrows to the space between neighbouring
+ * pictures (narrow_bar), so every bar stays over its own enemy.
  *
  * 3. Every enemy visible (user 2026-12-07). The game draws one picture for the whole group (task 0x80027094: one SPRT
  *    per frame through 0x8001D534, plus a second one when the image wraps the texture page). With more than one living
@@ -94,8 +94,9 @@ static int smt1_load_image(CPUState *cpu) {
 #define FIRST_ENEMY 16
 #define MAX_ENEMIES 8
 #define PRIM_BYTES  0xC0u               /* label 0x14 + number 0x3C + bar 0x54 + draw mode 0x0C, rounded */
-#define ROW_PITCH   19                  /* number 8 + label overhang + bar 8 + gap */
-#define BAR_W       66
+#define BAR_W       66                  /* the panel routine's bar width */
+#define BAR_W_MIN   16                  /* narrowest bar (4+ enemies: the space between neighbours) */
+#define BAR_W_LABEL 44                  /* narrower than this, the "HP" label is left out */
 
 const uint16_t *gpu_get_vram(void);
 
@@ -109,12 +110,54 @@ static int enemy_alive(int i) {  /* the icon task's own test: present and not de
     return (int16_t)psx_read_half(r + 0x0C) != 0 && !(psx_read_half(r + 0x0E) & 0xC000u);
 }
 
-static int alive_count(int before, int *slot) {
-    int n = 0, k = 0;
-    for (int i = FIRST_ENEMY; i < FIRST_ENEMY + MAX_ENEMIES; i++)
-        if (enemy_alive(i)) { if (i < before) k++; n++; }
-    if (slot) *slot = k;
-    return n;
+/* Where every living enemy stands (user 2026-12-14: a battle with two kinds of enemy froze the game).
+ * An encounter can hold several groups, one picture each (task 0x80027094, data +0x1EC = its resting x, set by the
+ * creator 0x80026FA0); enemies of a group share their demon id (record +0x10) and sit in consecutive records. All
+ * living enemies get one slot in a row across the screen, group by group in record order, and the groups' pictures,
+ * sorted by resting x (left to right), are matched to the groups in that same order. */
+#define PICTURE_REST_X 0x1ECu
+typedef struct {
+    int n;                         /* living enemies (slots) */
+    int groups;                    /* groups with a living enemy */
+    int first[MAX_ENEMIES], count[MAX_ENEMIES];  /* per group: first slot, slots */
+    int slot_of[MAX_ENEMIES];      /* per record 16..23: slot, -1 when not alive */
+    uint32_t pic[MAX_ENEMIES];     /* per group: picture data (task +0x34), sorted by resting x; 0 if unmatched */
+    int pictures;                  /* picture tasks found */
+} Layout;
+
+static void layout_get(Layout *L) {
+    uint16_t id[MAX_ENEMIES];
+    int gid[MAX_ENEMIES];
+    L->n = L->groups = L->pictures = 0;
+    for (int e = 0; e < MAX_ENEMIES; e++) {
+        L->slot_of[e] = -1; L->pic[e] = 0; L->first[e] = L->count[e] = 0;
+        gid[e] = -1;
+        if (!enemy_alive(FIRST_ENEMY + e)) continue;
+        uint16_t d = psx_read_half(record(FIRST_ENEMY + e) + 0x10);
+        int g = 0;
+        while (g < L->groups && id[g] != d) g++;
+        if (g == L->groups) id[L->groups++] = d;
+        gid[e] = g;
+    }
+    for (int g = 0; g < L->groups; g++) {
+        L->first[g] = L->n;
+        for (int e = 0; e < MAX_ENEMIES; e++)
+            if (gid[e] == g) { L->slot_of[e] = L->n++; L->count[g]++; }
+    }
+    uint32_t pics[MAX_ENEMIES];
+    for (int t = 0; t < 128 && L->pictures < MAX_ENEMIES; t++) {
+        uint32_t task = SMT1_TASKS + (uint32_t)t * 0x40u;
+        if (psx_read_word(task) != SMT1_PICTURE_TASK) continue;
+        uint32_t p = psx_read_word(task + 0x34);
+        if (p < 0x80010000u || p >= 0x80200000u || (psx_read_word(p + 4) >> 24) != 0x64u) continue;
+        int k = L->pictures++;  /* insertion sort by resting x */
+        while (k > 0 && (int16_t)psx_read_half(pics[k - 1] + PICTURE_REST_X) > (int16_t)psx_read_half(p + PICTURE_REST_X)) {
+            pics[k] = pics[k - 1]; k--;
+        }
+        pics[k] = p;
+    }
+    if (L->pictures == L->groups)
+        for (int g = 0; g < L->groups; g++) L->pic[g] = pics[g];
 }
 
 /* Horizontal distance between the centres of neighbouring copies of a w-wide picture, n copies within 304 pixels. */
@@ -132,15 +175,18 @@ static int in_battle(void) {
     return 0;
 }
 
-/* Width of the enemy picture (0 when there is none). */
+/* Width of the widest enemy picture (0 when there is none): every slot of the row is that wide. */
 static int picture_width(void) {
+    int w = 0;
     for (int t = 0; t < 128; t++) {
         uint32_t task = SMT1_TASKS + (uint32_t)t * 0x40u;
         if (psx_read_word(task) != SMT1_PICTURE_TASK) continue;
         uint32_t p = psx_read_word(task + 0x34);
-        if ((psx_read_word(p + 4) >> 24) == 0x64u) return (int16_t)psx_read_half(p + 16);
+        if (p < 0x80010000u || p >= 0x80200000u || (psx_read_word(p + 4) >> 24) != 0x64u) continue;
+        int pw = (int16_t)psx_read_half(p + 16);
+        if (pw > w) w = pw;
     }
-    return 0;
+    return w;
 }
 
 /* Screen row of the enemy picture's highest opaque texel (falls back to below the icons). */
@@ -183,23 +229,39 @@ static uint32_t call(CPUState *cpu, uint32_t fn, uint32_t a0, uint32_t a1, uint3
     return psx_mod_call_guest_uncharged(cpu, fn, SMT1_ICON_DRAW_RA, a0, a1, a2, a3, 0, 0);
 }
 
+/* The panel bar routine (0x80025C50) draws a fixed 66-pixel bar into its 0x54 prim bytes: +0x00 POLY_F4 (the empty
+ * part, x at +8/+0xC/+0x10/+0x14), +0x18 POLY_G4 (the red-orange fill, x at +8/+0x10/+0x18/+0x20), +0x3C POLY_F4
+ * (the frame, from x-1, 68 wide). Every x is squeezed toward the bar's left edge (prim coordinates are screen - 160)
+ * so the same bar, fill proportion included, is w pixels wide. The prims are already in the ordering table; the GPU
+ * reads them when the frame is sent. A prim the routine did not rewrite this frame is not linked, so squeezing its
+ * old values again draws nothing. */
+static void narrow_bar(uint32_t p, int left, int w) {
+    static const uint8_t xs[] = {0x08, 0x0C, 0x10, 0x14,                 /* empty part */
+                                 0x18 + 0x08, 0x18 + 0x10, 0x18 + 0x18, 0x18 + 0x20,  /* fill */
+                                 0x3C + 0x08, 0x3C + 0x0C, 0x3C + 0x10, 0x3C + 0x14}; /* frame */
+    for (unsigned i = 0; i < sizeof xs; i++) {
+        int x = (int16_t)psx_read_half(p + xs[i]), d = x - left;
+        if (d <= 0) continue;  /* the left edge and the frame's x-1 stay */
+        psx_write_half(p + xs[i], (uint16_t)(left + (d * w + BAR_W / 2) / BAR_W));
+    }
+}
+
 static void draw_enemy_bar(CPUState *cpu, int idx) {
     if (!g_prims && !(g_prims = psx_mod_alloc_gpu_dma_memory(2u * MAX_ENEMIES * PRIM_BYTES, 16)))
         return;
-    int slot, n = alive_count(idx, &slot);
-    if (!enemy_alive(idx) || n == 0) return;
+    if (idx < FIRST_ENEMY || idx >= FIRST_ENEMY + MAX_ENEMIES) return;
+    Layout L;
+    layout_get(&L);
+    int slot = L.slot_of[idx - FIRST_ENEMY], n = L.n;
+    if (slot < 0 || n == 0) return;
 
-    int spacing = copy_spacing(n, picture_width()), bx, by;
-    if (n == 1 || spacing >= BAR_W + 4) {                 /* one bar above each picture */
-        bx = 160 + copy_offset(slot, n, spacing) - BAR_W / 2;
-        by = picture_top() - 10;                          /* bar ends just above the picture */
-        if (by - 12 < ICON_BOTTOM + 2) by = ICON_BOTTOM + 14;  /* its number never over the status icons */
-    } else {                                              /* pictures too close: one column of bars */
-        int top = picture_top() - 2 - n * ROW_PITCH;
-        if (top < ICON_BOTTOM + 2) top = ICON_BOTTOM + 2;
-        by = top + slot * ROW_PITCH + 10;
-        bx = 160 - BAR_W / 2;
-    }
+    /* One bar above each picture. Up to 3 enemies the stock 66-pixel bar fits; from 4 on the pictures sit closer and
+     * the bar narrows to the space between neighbours (user 2026-12-14: they used to be stacked in one column). */
+    int spacing = copy_spacing(n, picture_width()), bw = BAR_W;
+    if (n > 1 && spacing - 4 < bw) bw = spacing - 4 < BAR_W_MIN ? BAR_W_MIN : spacing - 4;
+    int bx = 160 + copy_offset(slot, n, spacing) - bw / 2;
+    int by = picture_top() - 10;                          /* bar ends just above the picture */
+    if (by - 12 < ICON_BOTTOM + 2) by = ICON_BOTTOM + 14; /* its number never over the status icons */
 
     uint32_t r = record(idx);
     int hp = (int16_t)psx_read_half(r + 0x16), maxhp = (int16_t)psx_read_half(r + 0x18);
@@ -209,11 +271,13 @@ static void draw_enemy_bar(CPUState *cpu, int idx) {
 
     uint32_t sp = cpu->gpr[29];
     cpu->gpr[29] = sp - 0x20u;  /* room for the stack arguments */
-    call(cpu, SMT1_PANEL_LABEL, (uint32_t)(bx - 3), (uint32_t)(by - 3), m, 0);
-    call(cpu, SMT1_PANEL_NUMBER, (uint32_t)(bx + BAR_W / 2 - 15), (uint32_t)(by - 12), (uint32_t)hp, m + 0x14);
+    if (bw >= BAR_W_LABEL)  /* (on a narrower bar the "HP" label alone would cover most of it) */
+        call(cpu, SMT1_PANEL_LABEL, (uint32_t)(bx - 3), (uint32_t)(by - 3), m, 0);
+    call(cpu, SMT1_PANEL_NUMBER, (uint32_t)(bx + bw / 2 - 15), (uint32_t)(by - 12), (uint32_t)hp, m + 0x14);
     psx_write_word(cpu->gpr[29] + 0x10, m + 0x50);
     psx_write_word(cpu->gpr[29] + 0x14, 0);
     call(cpu, SMT1_PANEL_BAR, (uint32_t)bx, (uint32_t)by, (uint32_t)hp, (uint32_t)maxhp);
+    if (bw < BAR_W) narrow_bar(m + 0x50, bx - 160, bw);
     psx_write_word(cpu->gpr[29] + 0x10, 0x17);
     psx_write_word(cpu->gpr[29] + 0x14, m + 0xA4);
     call(cpu, SMT1_DRAW_MODE, 0, 1, 0x1B, 0);  /* inserted last = drawn first: the sheet's page for the sprites */
@@ -262,35 +326,59 @@ static int glyph_colour(CPUState *cpu) {
     return 0;  /* the SPRT is built with the new colour */
 }
 
-/* The picture task's SPRT: drawn as given (moved to the first enemy's place), then once more per other living enemy. */
+/* The picture task's SPRT: drawn as given, moved to its group's first slot, then once more for every other enemy of
+ * that group. Each copy has its own prim, picked by (frame buffer, which of the task's two SPRTs, slot): the slot is
+ * unique across groups, so no prim is ever linked twice into one frame's ordering table. Before 2026-12-14 the copy
+ * prim was picked by the copy's rank alone, so with two groups both pictures linked the same prims: the GPU list
+ * became a loop and the game froze drawing it forever (user's recording: 4 + 4 enemies of two kinds). */
+static uint32_t s_copy_frame[2u * 2u * MAX_ENEMIES];  /* frame serial a copy prim was last linked in (loop guard) */
+static uint32_t s_frame_serial = 1, s_frame_buf = 2u;
+
 static int smt1_sprt(CPUState *cpu) {
     uint32_t ra = cpu->gpr[31];
     if (ra == SMT1_GLYPH_RA) return glyph_colour(cpu);
     if (ra != SMT1_PICTURE_RA1 && ra != SMT1_PICTURE_RA2) return 0;
     if (psx_read_word(ra - 8) != (0x0C000000u | (SMT1_SPRT >> 2 & 0x03FFFFFFu)) || !in_battle()) return 0;
-    int n = alive_count(FIRST_ENEMY, 0);
-    if (n <= 1 || n > MAX_ENEMIES) return 0;
+    Layout L;
+    layout_get(&L);
+    const int n = L.n;
+    if (n <= 1 || n > MAX_ENEMIES || L.groups == 0) return 0;
+    const uint32_t sp = cpu->gpr[29], prim = psx_read_word(sp + 0x24);
+    int g = 0;
+    if (L.groups > 1) {  /* which group's picture is drawing: the prim lives in its task data (0x1FC bytes) */
+        for (g = 0; g < L.groups; g++)
+            if (L.pic[g] && prim >= L.pic[g] && prim < L.pic[g] + 0x1FCu) break;
+        if (g == L.groups) return 0;  /* not matched: the game draws its own picture, no copies */
+    }
     if (!g_copies && !(g_copies = psx_mod_alloc_gpu_dma_memory(2u * 2u * MAX_ENEMIES * 0x14u, 16)))
         return 0;
-    const uint32_t sp = cpu->gpr[29], prim = psx_read_word(sp + 0x24);
     const int x = (int16_t)cpu->gpr[4], w = (int16_t)cpu->gpr[6] + 1;
     const uint32_t a1 = cpu->gpr[5], a2 = cpu->gpr[6], a3 = cpu->gpr[7];
     uint32_t args[6];
     for (int i = 0; i < 6; i++) args[i] = psx_read_word(sp + 0x10u + 4u * (uint32_t)i);
-    const int spacing = copy_spacing(n, w);
-    const uint32_t buf = (prim >> 4 & 1u) ^ (ra == SMT1_PICTURE_RA2 ? 1u : 0u);  /* the task's two prims differ by 0xD0 */
+    const uint32_t buf = psx_read_word(SMT1_BUFFER_INDEX) & 1u;
     const uint32_t which = ra == SMT1_PICTURE_RA2 ? 1u : 0u;
+    if (buf != s_frame_buf) { s_frame_buf = buf; s_frame_serial++; }
+    /* One group: the copies spread around the game's own x (its slide-in animation included). Several: each slot's
+     * place in the row, plus how far the game has moved this picture from its resting x. */
+    const int spacing = copy_spacing(n, L.groups > 1 ? picture_width() : w);
+    const int rest = L.groups > 1 ? (int16_t)psx_read_half(L.pic[g] + PICTURE_REST_X) : 0;
+    const int first = L.first[g], last = L.first[g] + L.count[g];
+#define SLOT_X(j) (L.groups > 1 ? x - rest + 160 - w / 2 + copy_offset((j), n, spacing) : x + copy_offset((j), n, spacing))
 
-    cpu->gpr[4] = (uint32_t)(x + copy_offset(0, n, spacing));
-    func_override_call_original(cpu);                     /* the game's own SPRT, first enemy */
+    cpu->gpr[4] = (uint32_t)SLOT_X(first);
+    func_override_call_original(cpu);                     /* the game's own SPRT, the group's first enemy */
     cpu->gpr[29] = sp - 0x28u;
-    for (int k = 1; k < n; k++) {
+    for (int j = first + 1; j < last; j++) {
+        const uint32_t c = (buf * 2u + which) * MAX_ENEMIES + (uint32_t)j;
+        if (s_copy_frame[c] == s_frame_serial) continue;  /* already linked this frame: never link a prim twice */
+        s_copy_frame[c] = s_frame_serial;
         const uint32_t nsp = cpu->gpr[29];
         for (int i = 0; i < 5; i++) psx_write_word(nsp + 0x10u + 4u * (uint32_t)i, args[i]);
-        psx_write_word(nsp + 0x24, g_copies + ((buf * 2u + which) * MAX_ENEMIES + (uint32_t)k) * 0x14u);
-        psx_mod_call_guest_uncharged(cpu, SMT1_SPRT, SMT1_COPY_RA, (uint32_t)(x + copy_offset(k, n, spacing)),
-                                     a1, a2, a3, 0, 0);
+        psx_write_word(nsp + 0x24, g_copies + c * 0x14u);
+        psx_mod_call_guest_uncharged(cpu, SMT1_SPRT, SMT1_COPY_RA, (uint32_t)SLOT_X(j), a1, a2, a3, 0, 0);
     }
+#undef SLOT_X
     cpu->gpr[29] = sp;
     return 1;
 }
