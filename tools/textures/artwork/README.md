@@ -17,9 +17,11 @@ The tools read and write `cache/artwork/` (out of git; set `ARTWORK_DIR` to move
 | `native/` | the game's own sheets (`make_pack.py` dump, with `manifest.json`) |
 | `mw/` | official artwork and wiki sprites from the Megami Tensei Wiki (`mw/index.json`) |
 | `manual/` | hand-edited or redrawn artwork (recoloured, wingless, re-posed frames...) |
+| `manual/ai/` | approved AI edits for sheets with no usable artwork (cut out, ready for `batch.py`) |
 | `base/` | the pack's sheets before T081 (the parts of a sheet with no artwork keep these) |
 | `final/` | the approved, installed result of every T081 sheet: the source for the distributed pack |
 | `scenes/` | pose guides, references and outputs of `scenes.py` |
+| `scenes/edits/` | inputs and raw outputs of `edits.py` (guides `g_*.png`, `*_art.png`, `*_ref.png`) |
 
 ## Data (`data/`)
 
@@ -52,6 +54,15 @@ into `textures/SLPS-03170/replacements` and `cache/artwork/final`.
 Other tools:
 - `scenes.py`: redraws a sprite in the artwork's style when the artwork has the wrong pose. It runs under
   ComfyUI's python with Qwen-Image 2.1, and the pixel sprite is the pose guide.
+- `edits.py`: the AI edits for sheets that have no usable artwork (ComfyUI's python, Qwen-Image 2.1):
+  colour variants recoloured to the sprite (Fudou, Celuluk, Lakhe, Shiva, Zenki, Indra, Jikokuten),
+  objects removed (Zenki's gourd, Indra's trident, the Hobgoblin variant's axe arm, Celuluk's fire),
+  and new poses drawn over the pixel sprite (the Law and Chaos heroine scenes, Rie, Alice, Man-Eater,
+  Red Phantom, Lucifer's falling angles). `SEEDS` lists the seed of each installed result.
+- `cutout.py`: cuts an `edits.py` output out of its white background and removes the white rim that the
+  AI leaves on the edge (it shows as a white outline in game); `--holes` also clears background trapped
+  between limbs.
+- `recolour.py`: shifts the coloured parts of a cut-out (the Blue Phantom is the Red Phantom turned blue).
 - `palswap.py`, `sylph.py`, `wings.py`, `nofire.py`: small one-off artwork edits.
 - `receiver.py`: saves the artwork that a browser session sends from the wiki.
 - `refart.py`, `replace.py`, `shadow.py`: the fitting, cut-out and shadow helpers that `batch.py` uses.

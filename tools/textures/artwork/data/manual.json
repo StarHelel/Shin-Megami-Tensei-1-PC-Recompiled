@@ -165,5 +165,86 @@
  ],
  "texupload-P4-8D9A6DAE0EEF9E3A-7F4402F7FC6B2E22-21x84-0-0-84x84-P0-15": [
   "manual/Law_Hero_r40.png"
+ ],
+ "texupload-P4-6C8FBCE764259E31-5438C1CAF1DF62B9-50x98-0-0-200x98-P0-15": [
+  "mw/demons/art/SMT1_SFC_Obattarion_Artwork.png"
+ ],
+ "texupload-P4-ADEBBF3F7585A5AA-C597D577BE3ECD22-50x98-0-0-200x98-P0-15": [
+  "mw/demons/art/SMT1_SFC_Gryphon_Artwork.png"
+ ],
+ "texupload-P4-6E7D37A92D1072FD-68F40D1E917A1A82-50x98-0-0-200x98-P0-15": [
+  "manual/ai/lakhe_green.png"
+ ],
+ "texupload-P4-6B2F6DF3F952A09F-CC7A919058178D22-64x256-0-0-256x256-P0-15": [
+  "mw/demons/art/SMT1_SFC_Surt_Artwork.png"
+ ],
+ "texupload-P4-342716D3CF18A959-BBB176F1C0BB0BED-21x84-0-0-84x84-P0-15": [
+  "manual/ai/heroine_law_bound.png"
+ ],
+ "texupload-P4-B152A9B2FE059E63-364058FD918D266A-21x84-0-0-84x84-P0-15": [
+  "manual/ai/heroine_law_bound.png"
+ ],
+ "texupload-P4-63E303E60A3F2D63-C53F7C1B327E109A-21x84-0-0-84x84-P0-15": [
+  "manual/ai/heroine_law_sit.png"
+ ],
+ "texupload-P4-422F9610FB08E500-A46AE5B2AACFA8EA-64x256-0-0-256x256-P0-15": [
+  "manual/ai/luc_angle1.png",
+  "manual/ai/luc_angle2.png",
+  "manual/ai/luc_angle3.png",
+  "manual/ai/luc_angle4.png",
+  "manual/ai/luc_angle5.png",
+  "manual/ai/luc_angle6.png",
+  "manual/ai/luc_angle7.png"
+ ],
+ "texupload-P4-45AD68C1A2F0B0C0-728A4C5754B85BC6-50x98-0-0-200x98-P0-15": [
+  "manual/ai/celuluk_flames.png",
+  "manual/ai/celuluk_blue.png"
+ ],
+ "texupload-P4-BF85131B56229C1A-9342B46C988F992E-50x98-0-0-200x98-P0-15": [
+  "manual/ai/celuluk_flames.png",
+  "manual/ai/celuluk_pink.png"
+ ],
+ "texupload-P4-FBAEAB257C8667BA-31E7C8E76659DD34-50x98-0-0-200x98-P0-15": [
+  "manual/ai/man_eater.png"
+ ],
+ "texupload-P4-19BEAA7924C92110-56C8611D9EB01E2A-50x196-0-0-200x196-P0-15": [
+  "manual/ai/red_phantom.png"
+ ],
+ "texupload-P4-D3FC602E57999279-B43DED4CF92477FB-50x196-0-0-200x196-P0-15": [
+  "manual/ai/blue_phantom.png"
+ ],
+ "texupload-P4-FDF11D4AF3368C15-27B85CDA045FCACF-50x98-0-0-200x98-P0-15": [
+  "manual/ai/fudou_gold.png"
+ ],
+ "texupload-P4-4E5972EAB575B4B0-85CAAA9A688DD7E7-50x98-0-0-200x98-P0-15": [
+  "manual/ai/shiva_green.png"
+ ],
+ "texupload-P4-7499D261A5503D90-194F92A20E50E019-50x98-0-0-200x98-P0-15": [
+  "manual/ai/zenki_blue.png"
+ ],
+ "texupload-P4-F1E8E69562EB9FA6-5AC5681D283348AC-50x98-0-0-200x98-P0-15": [
+  "manual/ai/indra_silver.png"
+ ],
+ "texupload-P4-C5C7BB359FE051C9-5AC5681D283348AC-50x98-0-0-200x98-P0-15": [
+  "manual/ai/jikokuten_silver.png"
+ ],
+ "texupload-P4-DED29B975A7A322A-B306B33C2348264E-21x84-0-0-84x84-P0-15": [
+  "manual/ai/heroine_law_stand.png"
+ ],
+ "texupload-P4-4B7D66C02A7D142B-DF8DD010F664B53E-32x128-0-0-128x128-P0-15": [
+  "manual/ai/heroine_chaos_cross.png"
+ ],
+ "texupload-P4-7A9ED15FFA3899AE-D4E996BD3F216D92-21x84-0-0-84x84-P0-15": [
+  "manual/ai/heroine_black_cloak.png"
+ ],
+ "texupload-P4-1B5ED3ED447F7EE9-A395CCD37C1B8F51-42x84-0-0-168x84-P0-15": [
+  "manual/ai/alice_crouch.png",
+  "manual/ai/alice_stand.png"
+ ],
+ "texupload-P4-FC14AC6154665228-F1750DEEE5C48C57-50x98-0-0-200x98-P0-15": [
+  "manual/ai/fudou_gold.png"
+ ],
+ "texupload-P4-4EB88CE53E16F90B-8445AAF9B562661A-50x98-0-0-200x98-P0-15": [
+  "manual/ai/hobgoblin_onearm.png"
  ]
 }
