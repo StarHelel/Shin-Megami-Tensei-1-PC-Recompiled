@@ -51,6 +51,21 @@ Set `ONLY=<file of sheet names>` to limit the run. Always check at 2x first. The
 `tools/dev/texture_review.py` (original | current | new), and only then make the 9x sheets and copy them
 into `textures/SLPS-03170/replacements` and `cache/artwork/final`.
 
+### Battle sprites: size and second frame
+
+`cache/artwork/final` keeps the approved sprites at the artwork's size. The sheets that go into the game are made
+from them by these scripts (run in the repository root):
+
+1. `frames_input.py`: frame 1 of every enemy on a magenta square (needs `NOBAR=1 batch.py 9 cache/artwork/nobar`).
+2. `frames_generate.py <jobs.json> <seed>`: frame 2 as a small edit of frame 1 (Qwen-Image 2.1 in ComfyUI, 40 steps).
+   `data/motion.json` has the first movement of each enemy; the pairs that came out wrong were redone with
+   other words and seeds, and `data/frames_pick.json` lists the seed in use.
+3. `frames.py <out>`: lines frame 2 up with frame 1, matches its tones and lays both out between the HP bar and the
+   FIGHT/TALK buttons, with a single ground shadow.
+4. `frames_special.py <out>`: the enemies with one picture, the 4-frame Phantoms and the flames sheets: size only.
+
+Copy both outputs into `textures/SLPS-03170/replacements`, not into `cache/artwork/final`.
+
 Other tools:
 - `scenes.py`: redraws a sprite in the artwork's style when the artwork has the wrong pose. It runs under
   ComfyUI's python with Qwen-Image 2.1, and the pixel sprite is the pose guide.

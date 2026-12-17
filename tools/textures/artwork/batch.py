@@ -317,7 +317,7 @@ def job(args):
     # removal took it away (shadow touching the feet)
     from shadow import shadow_mask
     sm = shadow_mask(nat)
-    if sm.any() and name not in NOSHADOW:
+    if sm.any() and name not in NOSHADOW and not os.environ.get('NOBAR'):  # NOBAR: figures only (frames.py draws the shadow)
         # one clean ground shadow per figure: the sprite's shadow fragments are merged into a single flat bar,
         # widened to reach under the new artwork's feet; old shadow pixels are never copied back
         grp = cv2.dilate(sm.astype(np.uint8), np.ones((1, 25), np.uint8))

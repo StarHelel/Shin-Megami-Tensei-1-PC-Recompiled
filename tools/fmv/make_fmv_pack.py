@@ -7,14 +7,21 @@ For every .STR movie on the translated disc:
      Wan 2.1 VACE (ComfyUI), or left black where the movie's own edges are black;
   3. RIFE (rife-ncnn-vulkan, model v4.6) adds one frame between every two: 30 FPS. Across a scene cut the new frame
      repeats the previous one instead of blending two shots;
-  4. Real-ESRGAN (realesr-animevideov3, 3x then 3x = 9x) enlarges every frame; the result is fitted to 3840x2160;
+  4. every frame is enlarged 9x by one of two recipes (chosen by the user 2026-12-15, from 4K crops), pulled back to
+     the source frame by back-projection and fitted to 3840x2160:
+       - 4x-UltraSharp (Kim2091, ESRGAN) twice, shrunk to 9x (Lanczos): sharpest lines and textures on the CG movies.
+         The model is downloaded from its author's link and checked (SHA-256); Kongo does not redistribute it;
+       - realesr-animevideov3 3x + 3x for the movies in ANIME: UltraSharp draws scratches inside small text (the
+         typed text of OP02_A, the Japanese lines of G_OVER00) and dirty outlines on the flat characters. Step 5
+         cannot see that (it compares averages), so look at 4K crops of text before changing a recipe;
   5. every 4K frame is checked against what it came from (shrunk back to native size and compared); a frame that
      drifted from its source stops the build (no unverified upscale reaches the pack);
   6. frames are written as JPEG plus index.bin: per source frame a luminance signature of the frame as the game shows
      it, and the disc sector where its data starts, so the runtime replaces exactly that frame of that movie.
 Audio, timing and the game's own playback logic are untouched: the runtime swaps the picture only.
 
-Runs under ComfyUI's embedded Python (numpy + Pillow; ComfyUI also runs the outpainting).
+Runs under ComfyUI's embedded Python (numpy + Pillow + PyTorch/spandrel for the upscale; ComfyUI also runs the
+outpainting).
 
     <ComfyUI>\\python_embeded\\python.exe -s make_fmv_pack.py <kongo root> --comfy <ComfyUI dir> [--movies A,B] [--out DIR]
 """
@@ -37,11 +44,17 @@ import outpaint  # noqa: E402
 from iso9660 import Disc  # noqa: E402
 
 OUT_W, OUT_H = 3840, 2160   # 16:9 4K
-JPEG_Q = 92
+JPEG_Q = 95                 # UltraSharp recipe
+JPEG_Q_ANIME = 92           # animevideov3 recipe: softer picture, nothing gained above this
 SIG_W, SIG_H = 32, 24
 SUB = 2                     # 15 FPS source -> 30 FPS
 FPS_NUM, FPS_DEN = 15, 1
-CHUNK = 48                  # frames per upscale batch (keeps the 4K intermediates small on disk)
+# 4x-UltraSharp (Kim2091), CC-BY-NC-SA-4.0: downloaded from the author's repository, never redistributed
+MODEL_URL = "https://huggingface.co/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.pth"
+MODEL_SHA256 = "a5812231fc936b42af08a5edba784195495d303d5b3248c24489ef0c4021fe01"
+ANIME = {"OP02_A", "G_OVER00"}  # movies enlarged with realesr-animevideov3 (text, flat shapes)
+CHUNK = 48                  # frames per animevideov3 batch (keeps the 4K intermediates small on disk)
+TILE, PAD = 480, 16         # second pass: tiles of the 4x frame (8 GB GPU), overlapped so the seams don't show
 MAX_MEAN = 6.0              # verification: mean |4K shrunk back - source| over the frame
 BP_ROUNDS = 2               # back-projection rounds (see back_project)
 MAX_BLOCK = 24.0            # verification: worst 16x16 block mean
@@ -192,35 +205,96 @@ def verify(hd, native):
     return float(d.mean()), float(blocks.max())
 
 
-def upscale(esrgan, x2, frames_dir, work, name):
-    """Real-ESRGAN 3x + 3x in batches; every result verified, then written as JPEG. Returns the worst scores."""
-    src = sorted(glob.glob(os.path.join(x2, "*.png")))
-    os.makedirs(frames_dir, exist_ok=True)
+def load_model(root):
+    """4x-UltraSharp on the GPU in fp16 (spandrel, which ComfyUI ships)."""
+    import hashlib
+    import urllib.request
+    path = os.path.join(root, "build", "upscale-models", "4x-UltraSharp.pth")
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        print("baixando 4x-UltraSharp (Kim2091)...", flush=True)
+        urllib.request.urlretrieve(MODEL_URL, path + ".tmp")
+        os.replace(path + ".tmp", path)
+    with open(path, "rb") as f:
+        if hashlib.sha256(f.read()).hexdigest() != MODEL_SHA256:
+            fail(f"{path}: SHA-256 diferente do esperado (apague o arquivo para baixar de novo)")
+    import torch
+    from spandrel import ModelLoader
+    if not torch.cuda.is_available():
+        fail("a ampliação precisa de GPU NVIDIA (CUDA) no Python do ComfyUI")
+    return ModelLoader().load_from_file(path).cuda().eval().half()
+
+
+def run_model(model, img):
+    """One 4x pass, tiled with an overlap; returns a PIL image."""
+    import torch
+    x = torch.from_numpy(np.asarray(img, np.float32) / 255).permute(2, 0, 1)[None].cuda().half()
+    _, _, h, w = x.shape
+    out = torch.empty((1, 3, h * 4, w * 4), dtype=torch.half, device="cuda")
+    with torch.no_grad():
+        for y in range(0, h, TILE):
+            for xx in range(0, w, TILE):
+                y0, x0 = max(0, y - PAD), max(0, xx - PAD)
+                y1, x1 = min(h, y + TILE + PAD), min(w, xx + TILE + PAD)
+                ye, xe = min(h, y + TILE), min(w, xx + TILE)
+                r = model(x[:, :, y0:y1, x0:x1])
+                out[:, :, y * 4:ye * 4, xx * 4:xe * 4] = r[:, :, (y - y0) * 4:(ye - y0) * 4, (xx - x0) * 4:(xe - x0) * 4]
+    a = out[0].float().clamp(0, 1).mul(255).add(0.5).byte().permute(1, 2, 0).cpu().numpy()
+    return Image.fromarray(a)
+
+
+def finish(big, native, dst, quality, name, i):
+    """Back-project, fit to 4K, verify against the source and write the JPEG. Returns the scores."""
+    hd = fit(back_project(big, native))
+    mean, block = verify(hd, native)
+    if mean > MAX_MEAN or block > MAX_BLOCK:
+        fail(f"{name} quadro HD {i}: ampliação diverge do original (média {mean:.1f}, bloco {block:.1f})")
+    hd.save(dst + ".tmp.jpg", quality=quality, subsampling=0)
+    os.replace(dst + ".tmp.jpg", dst)
+    return mean, block
+
+
+def enlarge_ultrasharp(model, todo):
+    """4x + 4x, shrunk to 9x; yields (index, native, enlarged)."""
+    for i, p in todo:
+        native = Image.open(p).convert("RGB")
+        big = run_model(model, run_model(model, native))
+        yield i, native, big.resize((native.width * 9, native.height * 9), Image.LANCZOS)
+
+
+def enlarge_anime(esrgan, todo, work):
+    """realesr-animevideov3 3x + 3x in batches; yields (index, native, enlarged)."""
     tmp = [os.path.join(work, t) for t in ("up_in", "up_a", "up_b")]
-    worst = (0.0, 0.0)
-    for c in range(0, len(src), CHUNK):
-        todo = [(i, p) for i, p in enumerate(src[c:c + CHUNK], c)
-                if not os.path.exists(os.path.join(frames_dir, f"{i:06d}.jpg"))]
-        if not todo:
-            continue
+    for c in range(0, len(todo), CHUNK):
         for t in tmp:
             shutil.rmtree(t, ignore_errors=True)
             os.makedirs(t)
-        for i, p in todo:
+        for i, p in todo[c:c + CHUNK]:
             shutil.copyfile(p, os.path.join(tmp[0], f"{i:06d}.png"))
-        run([esrgan, "-i", tmp[0], "-o", tmp[1], "-n", "realesr-animevideov3-x3", "-s", "3"])
-        run([esrgan, "-i", tmp[1], "-o", tmp[2], "-n", "realesr-animevideov3-x3", "-s", "3"])
-        for i, p in todo:
-            native = Image.open(p).convert("RGB")
-            hd = fit(back_project(Image.open(os.path.join(tmp[2], f"{i:06d}.png")).convert("RGB"), native))
-            mean, block = verify(hd, native)
-            if mean > MAX_MEAN or block > MAX_BLOCK:
-                fail(f"{name} quadro HD {i}: ampliação diverge do original (média {mean:.1f}, bloco {block:.1f})")
-            worst = (max(worst[0], mean), max(worst[1], block))
-            hd.save(os.path.join(frames_dir, f"{i:06d}.jpg"), quality=JPEG_Q, subsampling=0)
-        print(f"  {name}: {min(c + CHUNK, len(src))}/{len(src)} quadros 4K", flush=True)
+        for a, b in ((tmp[0], tmp[1]), (tmp[1], tmp[2])):
+            run([esrgan, "-i", a, "-o", b, "-n", "realesr-animevideov3-x3", "-s", "3"])
+        for i, p in todo[c:c + CHUNK]:
+            yield i, Image.open(p).convert("RGB"), Image.open(os.path.join(tmp[2], f"{i:06d}.png")).convert("RGB")
     for t in tmp:
         shutil.rmtree(t, ignore_errors=True)
+
+
+def upscale(model, esrgan, x2, frames_dir, work, name):
+    """Enlarge every frame with the movie's recipe. Returns the worst verification scores.
+    Resumes: frames already written are skipped."""
+    src = sorted(glob.glob(os.path.join(x2, "*.png")))
+    os.makedirs(frames_dir, exist_ok=True)
+    path = lambda i: os.path.join(frames_dir, f"{i:06d}.jpg")
+    todo = [(i, p) for i, p in enumerate(src) if not os.path.exists(path(i))]
+    anime = name.upper() in ANIME
+    frames = enlarge_anime(esrgan, todo, work) if anime else enlarge_ultrasharp(model, todo)
+    worst = (0.0, 0.0)
+    t = time.time()
+    for i, native, big in frames:
+        mean, block = finish(big, native, path(i), JPEG_Q_ANIME if anime else JPEG_Q, name, i)
+        worst = (max(worst[0], mean), max(worst[1], block))
+        if (i + 1) % 50 == 0:
+            print(f"  {name}: {i + 1}/{len(src)} quadros 4K ({(time.time() - t) / 60:.0f} min)", flush=True)
     return worst
 
 
@@ -256,13 +330,15 @@ def main(argv):
     out = a.out or os.path.join(root, "port", "Kongo", "build-release", "fmv_hd")
     ffmpeg = find_exe(root, "ffmpeg", "ffmpeg.exe")
     rife = find_exe(root, "rife", "rife-ncnn-vulkan.exe")
-    esrgan = find_exe(root, "realesrgan", "realesrgan-ncnn-vulkan.exe")
     disc = Disc(disc_path)
     movies = str_movies(disc)
     if a.movies:
         want = set(a.movies.upper().split(","))
         movies = [m for m in movies if m[0].upper() in want]
     os.makedirs(out, exist_ok=True)
+    names = {m[0].upper() for m in movies}
+    model = load_model(root) if names - ANIME and not a.index_only else None
+    esrgan = find_exe(root, "realesrgan", "realesrgan-ncnn-vulkan.exe") if names & ANIME and not a.index_only else None
     done = []
     for name, lba, size in movies:
         t0 = time.time()
@@ -291,7 +367,7 @@ def main(argv):
                  "--negative", NEGATIVES.get(name, "")])
         _, cuts, _ = outpaint.plan(frames)
         x2 = interpolate(rife, wide, work, cuts)
-        worst = upscale(esrgan, x2, os.path.join(dst, "frames"), work, name)
+        worst = upscale(model, esrgan, x2, os.path.join(dst, "frames"), work, name)
         disp = (320, 240)
         off = (-1, -1)  # centred in the 320x240 display
         write_index(os.path.join(dst, "index.bin"), frames, lbas, lba, size // 2048, disp, off)

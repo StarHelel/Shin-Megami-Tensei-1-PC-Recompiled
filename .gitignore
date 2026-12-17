@@ -19,6 +19,7 @@ __pycache__/
 /port/Kongo/saves/
 /port/*.log
 /SMT1.exe
+/SMT1FusionCalculator.exe
 /kongo.ini
 /port/Kongo/generated/
 /port/Kongo/.gitmodules
