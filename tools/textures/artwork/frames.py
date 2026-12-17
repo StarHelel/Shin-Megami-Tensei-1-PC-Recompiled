@@ -25,6 +25,7 @@ KEY = np.array([255, 0, 255], np.float32)
 # figures whose artwork already paints its own ground shadow, beyond what own_shadow() finds / finds wrongly
 OWN = {9, 20, 28, 42, 46, 50, 96, 112, 118, 168, 177, 191, 209}
 NOT_OWN = {136}
+LINE = {87}           # the ground line touches the foot and shadow_mask() misses it: the sprite's last row
 POOL = {8, 9, 96}     # frame 2 came with a bigger ground shadow: keep only frame 1's
 
 
@@ -139,7 +140,10 @@ def assemble(i, name, seed):
     if i in POOL:
         y1 = box(a)[3]; h = y1 - box(a)[1]; r = np.zeros(a.shape[:2], bool); r[int(y1 - .12 * h):] = True
         b[r & (a[..., 3] < 128) & (b[..., :3].max(2) < 60)] = 0
-    nat = native(name); sm = shadow_mask(nat); body = (nat[..., 3] > .5) & ~sm
+    nat = native(name); sm = shadow_mask(nat)
+    if i in LINE:
+        y = np.nonzero((nat[..., 3] > .5).any(1))[0].max(); sm = np.zeros_like(sm); sm[y] = nat[y, :, 3] > .5
+    body = (nat[..., 3] > .5) & ~sm
     boss = nat.shape[0] == 256; c = BOSS if boss else SMALL
     own = (own_shadow(a) or i in OWN) and i not in NOT_OWN
     out, info = layout([a, b], body[:c['h'], :c['w']], sm[:c['h'], :c['w']], own, c, boss)

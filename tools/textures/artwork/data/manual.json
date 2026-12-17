@@ -1,4 +1,7 @@
 {
+ "texupload-P4-803B8AC85C8884CB-660D27F89C50CDBC-50x98-0-0-200x98-P0-15": [
+  "manual/ai/elf_calm.png"
+ ],
  "texupload-P4-60752A91FAABBA44-E69B3C341111F62F-50x98-0-0-200x98-P0-15": [
   "manual/Pixie.webp"
  ],
@@ -15,7 +18,7 @@
   "manual/Oshichi.png"
  ],
  "texupload-P4-7163BC8909A8CF95-46835015E68311DD-50x98-0-0-200x98-P0-15": [
-  "manual/Dryad.png"
+  "manual/ai/dryad_calm.png"
  ],
  "texupload-P4-C5E76C00458D087B-A7C20E09CF465551-50x98-0-0-200x98-P0-15": [
   "manual/Tamonten.png"
@@ -203,6 +206,9 @@
  "texupload-P4-BF85131B56229C1A-9342B46C988F992E-50x98-0-0-200x98-P0-15": [
   "manual/ai/celuluk_flames.png",
   "manual/ai/celuluk_pink.png"
+ ],
+ "texupload-P4-44E93BB6216DF35F-31E7C8E76659DD34-50x98-0-0-200x98-P0-15": [
+  "manual/ai/man_eater.png"
  ],
  "texupload-P4-FBAEAB257C8667BA-31E7C8E76659DD34-50x98-0-0-200x98-P0-15": [
   "manual/ai/man_eater.png"

@@ -66,6 +66,9 @@ from them by these scripts (run in the repository root):
 
 Copy both outputs into `textures/SLPS-03170/replacements`, not into `cache/artwork/final`.
 
+Then run `st.py <out>` and copy its output too: it rebuilds the `texupload-STP4` twin of every sheet, the image the
+game shows when it draws the sprite with semitransparency. Without it the old AI upscale appears in those moments.
+
 Other tools:
 - `scenes.py`: redraws a sprite in the artwork's style when the artwork has the wrong pose. It runs under
   ComfyUI's python with Qwen-Image 2.1, and the pixel sprite is the pose guide.
