@@ -83,7 +83,7 @@ static const char *const k_tr[][3] = {
     {"DLSS: placa RTX encontrada, mas os arquivos do DLSS ainda não foram instalados (aba Instalação).",
      "DLSS: RTX card found, but the DLSS files are not installed yet (Install tab).",
      "DLSS: tarjeta RTX encontrada, pero los archivos de DLSS aún no están instalados (pestaña Instalación)."},
-    {"Texturas em 4K (upscaling por IA)", "4K textures (AI upscaling)", "Texturas en 4K (escalado por IA)"},
+    {"Texturas em 4K", "4K textures", "Texturas en 4K"},
     {"Ainda não geradas: aba Instalação.", "Not generated yet: Install tab.", "Aún no generadas: pestaña Instalación."},
     {"Filtragem de texturas", "Texture filtering", "Filtrado de texturas"},
     {"Correção de geometria (PGXP)", "Geometry correction (PGXP)", "Corrección de geometría (PGXP)"},
@@ -745,7 +745,7 @@ static void tab_graphics() {
     }
     ImGui::Separator();
     ImGui::BeginDisabled(!have_tex4k());
-    ImGui::Checkbox(T("Texturas em 4K (upscaling por IA)"), &t4);
+    ImGui::Checkbox(T("Texturas em 4K"), &t4);
     ImGui::EndDisabled();
     if (!have_tex4k()) { ImGui::SameLine(); ImGui::TextDisabled("%s", T("Ainda não geradas: aba Instalação.")); }
     static const char *const tf[] = {"Nítida (original)", "Suave (bilinear)", "Estável"};
