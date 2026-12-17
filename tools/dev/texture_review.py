@@ -36,7 +36,13 @@ def main(argv):
     ap.add_argument("out")
     ap.add_argument("--kinds", default="character")
     ap.add_argument("--report", help="report.json of a reference-art run: only its textures, with names and fit")
+    ap.add_argument("--frames", action="store_true", help="two-frame battle sheets: the two cells alternating instead of the old pack")
+    ap.add_argument("--notes", help="earlier review.json: show its notes")
     a = ap.parse_args(argv[1:])
+    notes = {}
+    if a.notes:
+        with open(a.notes, encoding="utf-8") as f:
+            notes = json.load(f)
     with open(os.path.join(a.native, "manifest.json"), encoding="utf-8") as f:
         manifest = [e for e in json.load(f) if make_pack.kind_of(e) in a.kinds.split(",")]
     report = {}
@@ -69,6 +75,12 @@ def main(argv):
             im = Image.open(p)
             s = im.width // w
             cols[tag] = bg(im.crop(tuple(v * s for v in box)).resize(size, Image.LANCZOS))
+        if a.frames and os.path.exists(newp):
+            cols.pop("old", None)
+            im = Image.open(newp).convert("RGBA")
+            c = im.width // 2
+            fr = [bg(im.crop((q * c, 0, (q + 1) * c, im.height))) for q in (0, 1)]
+            fr[0].save(os.path.join(a.out, "img", f"{k:03d}_anim.webp"), save_all=True, append_images=fr[1:], duration=450, loop=0, quality=92)
         for tag, im in cols.items():
             im.save(os.path.join(a.out, "img", f"{k:03d}_{tag}.jpg"), quality=92)
         info = ""
@@ -76,7 +88,10 @@ def main(argv):
             r = report[n]
             info = ", ".join(r["names"]) + "  ·  " + "  ".join(
                 f"{x['art'].replace('_Artwork.png', '')} {x['iou']:.2f}{'' if x['used'] else ' (não usada)'}" for x in r["figs"])
-        items.append({"i": k, "name": n, "size": [w, h], "offset": e["offset"], "cols": sorted(cols), "info": info})
+        if n in notes:
+            info += "  ·  " + ("seu pedido: " + notes[n]["note"] if notes[n].get("v") == "redo" else "aprovado antes")
+        items.append({"i": k, "name": n, "size": [w, h], "offset": e["offset"],
+                      "cols": sorted(cols) + (["anim"] if a.frames else []), "info": info})
         if (k + 1) % 50 == 0:
             print(f"  {k + 1}/{len(manifest)}", flush=True)
     with open(os.path.join(a.out, "index.html"), "w", encoding="utf-8") as f:
@@ -116,7 +131,7 @@ figcaption{padding:4px;color:#ffd54f}
 <div class="small" style="padding:0 14px" id="name"></div>
 <div id="grid"></div>
 <script>
-const ITEMS=__ITEMS__, KEY='kongo-review-'+location.pathname+'-'+ITEMS.length, LABEL={orig:'Original',old:'Pacote atual',new:'Novo (arte oficial)'};
+const ITEMS=__ITEMS__, KEY='kongo-review-'+location.pathname+'-'+ITEMS.length, LABEL={orig:'Original',old:'Pacote atual',new:'Novo (arte oficial)',anim:'Movimento'};
 const LS=(()=>{try{const t=window.localStorage;t.getItem('x');return t}catch(e){const m={};return{getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=String(v)}}}})();
 let st=JSON.parse(LS.getItem(KEY)||'{}'), cur=+(LS.getItem(KEY+'-cur')||0);
 const $=id=>document.getElementById(id);
@@ -125,8 +140,8 @@ function strip(){const s=$('strip');s.innerHTML='';ITEMS.forEach((it,k)=>{const 
  const v=st[it.name];if(v)e.className=v.v;if(k===cur)e.classList.add('cur');e.title=(k+1)+'';e.onclick=()=>{cur=k;show()};s.appendChild(e)})}
 function show(){const it=ITEMS[cur];$('pos').textContent=(cur+1)+' / '+ITEMS.length;
  $('name').textContent=(it.info?it.info+'  ·  ':'')+it.name+'  ·  '+it.size.join('×')+'  ·  DATA.BIN 0x'+it.offset.toString(16);
- const g=$('grid');g.innerHTML='';for(const c of ['orig','old','new']){if(!it.cols.includes(c))continue;
-  const f=document.createElement('figure');f.innerHTML=`<img src="img/${String(it.i).padStart(3,'0')}_${c}.jpg"><figcaption>${LABEL[c]}</figcaption>`;
+ const g=$('grid');g.innerHTML='';for(const c of ['orig','old','new','anim']){if(!it.cols.includes(c))continue;
+  const f=document.createElement('figure');f.innerHTML=`<img src="img/${String(it.i).padStart(3,'0')}_${c}.${c==='anim'?'webp':'jpg'}"><figcaption>${LABEL[c]}</figcaption>`;
   f.querySelector('img').onclick=()=>f.classList.toggle('zoom');g.appendChild(f)}
  const v=st[it.name]||{};$('bok').classList.toggle('on',v.v==='ok');$('bredo').classList.toggle('on',v.v==='redo');$('note').value=v.note||'';
  const n=Object.values(st);$('count').textContent=`OK ${n.filter(x=>x.v==='ok').length} · Refazer ${n.filter(x=>x.v==='redo').length} · faltam ${ITEMS.length-n.filter(x=>x.v).length}`;

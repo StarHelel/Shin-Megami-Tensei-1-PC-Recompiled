@@ -23,9 +23,11 @@ SMALL = dict(w=100, h=98, top=20, ground=90)   # cell; first row clear of the ba
 BOSS = dict(w=256, h=128, top=35, ground=105)
 KEY = np.array([255, 0, 255], np.float32)
 # figures whose artwork already paints its own ground shadow, beyond what own_shadow() finds / finds wrongly
-OWN = {9, 20, 28, 42, 46, 50, 96, 112, 118, 168, 177, 191, 209}
+OWN = {9, 20, 28, 42, 46, 50, 96, 112, 118, 168, 177, 191, 209, 222, 233}
 NOT_OWN = {136}
-LINE = {87}           # the ground line touches the foot and shadow_mask() misses it: the sprite's last row
+# the ground line touches the foot and shadow_mask() misses it: the sprite's last row, less n pixels at each end
+LINE = {87: 0, 213: 0, 217: 0, 237: 0, 249: 16}
+NOREG = {216, 217, 253, 264, 272}   # frame 2 was drawn on frame 1's own canvas (or keeps nothing of it): already in place
 POOL = {8, 9, 96}     # frame 2 came with a bigger ground shadow: keep only frame 1's
 
 
@@ -133,7 +135,7 @@ def native(name):
 
 def assemble(i, name, seed):
     f1, f2 = (np.array(Image.open(p).convert('RGB')) for p in (f'{W}/in/{i}.png', f'{W}/out/{i}_s{seed}.png'))
-    M, s, inl, n = register(f1, f2)
+    M, s, inl, n = register(f1, f2) if i not in NOREG else (np.float32([[1, 0, 0], [0, 1, 0]]), 1., 0, 0)
     f2 = cv2.warpAffine(f2, M, f1.shape[1::-1], flags=cv2.INTER_CUBIC, borderValue=[int(v) for v in f2[2, 2]])
     a, b = cut(f1), cut(f2)
     b = match_colour(a, b)
@@ -143,6 +145,7 @@ def assemble(i, name, seed):
     nat = native(name); sm = shadow_mask(nat)
     if i in LINE:
         y = np.nonzero((nat[..., 3] > .5).any(1))[0].max(); sm = np.zeros_like(sm); sm[y] = nat[y, :, 3] > .5
+        x = np.nonzero(sm[y, :SMALL['w']])[0]; sm[y, :x.min() + LINE[i]] = 0; sm[y, x.max() + 1 - LINE[i]:] = 0
     body = (nat[..., 3] > .5) & ~sm
     boss = nat.shape[0] == 256; c = BOSS if boss else SMALL
     own = (own_shadow(a) or i in OWN) and i not in NOT_OWN

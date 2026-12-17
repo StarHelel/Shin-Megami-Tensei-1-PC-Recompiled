@@ -2033,6 +2033,526 @@
     "Meta_Law_Hero_Statue"
    ],
    "art": []
+  },
+  "texupload-P4-CBEE8A1DBB19628C-E56DC54184B2CB03-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Brownie"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Brownie_Artwork.png"
+   ]
+  },
+  "texupload-P4-444E9472704BF715-4C0E8208813E281A-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Yakuza"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Yakuza_Artwork.png"
+   ]
+  },
+  "texupload-P4-DB87E35310019D6F-1D8F50929471ACDD-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Preta"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Preta_Artwork.png"
+   ]
+  },
+  "texupload-P4-D1EDEEB7343FF4E1-DA9D5EC8B3B09F4B-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Kugutsu"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Kugutsu_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Kugutsu_Artwork.png"
+   ]
+  },
+  "texupload-P4-F8C25D6FF1AF27C4-06ECFB45DA63B124-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Goblin"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Goblin_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Goblin_Artwork.png"
+   ]
+  },
+  "texupload-P4-C7AB2D64E9F949E3-035BA2CA893478B9-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Andras"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Andras_Artwork.png"
+   ]
+  },
+  "texupload-P4-073CE881EA03CB3C-592E05CDA7F1A89E-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Kobold"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Kobold_Artwork.png"
+   ]
+  },
+  "texupload-P4-69D656DDF51AAA6C-1D8F50929471ACDD-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Preta"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Preta_Artwork.png"
+   ]
+  },
+  "texupload-P4-818D89A7201C9CC4-4B59532EFC677A3D-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Tun_Kou"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Tun_Kou_Artwork.png"
+   ]
+  },
+  "texupload-P4-8558E84DF1DB7BF0-470DF9FE9C7CAA65-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Shanhui"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Shanhui_Artwork.png"
+   ]
+  },
+  "texupload-P4-03BCE6D7CA1F1A14-BCA0816ADCF2FB93-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Orc"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Orc_Artwork.png"
+   ]
+  },
+  "texupload-P4-9D2C890EFF021C0C-EE52886C10069801-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Imp"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Imp_Artwork.png"
+   ]
+  },
+  "texupload-P4-68ED7F48F10A6143-41DC79950D7A4261-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Pyro_Jack"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Pyro_Jack_Artwork.png"
+   ]
+  },
+  "texupload-P4-9981BD00D3344305-887ED872F7DCE620-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Gamigin"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Gamigin_Artwork.png"
+   ]
+  },
+  "texupload-P4-7E246F6F8FF85EE1-0806A3DB0A28D9FE-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Rakshasa"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Rakshasa_Artwork.png"
+   ]
+  },
+  "texupload-P4-5067E8AD18ECECC6-6C4F8D242B1E3AEF-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Legion"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Legion_Artwork.png"
+   ]
+  },
+  "texupload-P4-E18C96CFE925F0C4-CB1B04E148B6CCB6-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Forneus"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Forneus_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Forneus_Artwork.png"
+   ]
+  },
+  "texupload-P4-39B0B59F91928A97-C12C848064011650-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Lemur"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Lemur_Artwork.png"
+   ]
+  },
+  "texupload-P4-7F5C52B2E6894C4A-CC148DB3C3216F9C-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Cu_Sith"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Cu_Sith_Artwork.png"
+   ]
+  },
+  "texupload-P4-CE84E18711A57341-0222A58B354A149D-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Tsuchigumo"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Tsuchigumo_Artwork.png"
+   ]
+  },
+  "texupload-P4-AFD1F1FE26290319-1FFD4778F9DF5C80-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Nue"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Nue_Artwork.png"
+   ]
+  },
+  "texupload-P4-D2DD9273812ACE97-80C31B70910265F7-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Stonka"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Stonka_Artwork.png"
+   ]
+  },
+  "texupload-P4-F00F4BBA393525BA-F166F01AB60DF8EF-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Worm"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Worm_Artwork.png"
+   ]
+  },
+  "texupload-P4-471889A37AA94294-FB82A6FB14C5B6D7-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Souyou"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Souyou_Artwork.png"
+   ]
+  },
+  "texupload-P4-75881805BC649ECC-9A9918E9DD869461-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Corpse"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Corpse_Artwork.png"
+   ]
+  },
+  "texupload-P4-363EE15049BFBD6E-6DB77C78581A4BBC-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Black_Ooze"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Black_Ooze_Artwork.png"
+   ]
+  },
+  "texupload-P4-77543D0E14011723-00F91F2DF565B19C-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "T95C-P"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_T95C-P_Artwork.png"
+   ]
+  },
+  "texupload-P4-A609043E94CF808D-934C3C72989D84BA-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "T95D"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_T95D_Artwork.png"
+   ]
+  },
+  "texupload-P4-12AB5213F8780FD0-FB7763CDAE7C2883-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Decarabia"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Decarabia_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Decarabia_Artwork.png"
+   ]
+  },
+  "texupload-P4-0824B99BCA4223FA-1F30211191FFB071-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Wyrm"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Wyrm_Artwork.png"
+   ]
+  },
+  "texupload-P4-63A9D3A83E596D4A-BB89751BB9366CCC-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Atlas"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Atlas_Artwork.png"
+   ]
+  },
+  "texupload-P4-F62739BA3249E5D0-D8D58D9598FD9509-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Abaddon"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Abaddon_Artwork.png"
+   ]
+  },
+  "texupload-P4-B5AA2A0314459564-07009EB306BB1E82-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Mishaguji"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Mishaguji_Artwork.png"
+   ]
+  },
+  "texupload-P4-8422EF387FFEB4B9-3F37929270C6C174-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Vritra"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Vritra_Artwork.png"
+   ]
+  },
+  "texupload-P4-D395BC5910BF6C63-B77B76FFAFF19685-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Hresvelgr"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Hresvelgr_Artwork.png"
+   ]
+  },
+  "texupload-P4-B93B444F8F56B0C9-166B7BE5298EF21C-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Serpent"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Serpent_Artwork.png"
+   ]
+  },
+  "texupload-P4-40F2CD7C1088ECC7-D35C1291219C5954-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Kraken"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Kraken_Artwork.png"
+   ]
+  },
+  "texupload-P4-C0C267F11D96F9CC-8126B7ECD0C4EFAA-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Samael"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Samael_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Samael_Artwork.png"
+   ]
+  },
+  "texupload-P4-CD05164FEFBDC8E2-F73BF4669388C892-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Itzamna"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Itzamna_Artwork.png"
+   ]
+  },
+  "texupload-P4-59CE44FF0E425C73-F9F7ABF9B29297DA-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Gui_Xian"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Gui_Xian_Artwork.png"
+   ]
+  },
+  "texupload-P4-4E85EC0FCB157F03-F7D9D6883E305B46-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Agni"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Agni_Artwork.png"
+   ]
+  },
+  "texupload-P4-B66C05672CDE8A38-AE56AA02F4D3C4ED-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Kotosironusi"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Kotosironusi_Artwork.png"
+   ]
+  },
+  "texupload-P4-4F8EF805E6D3502F-D954CDDB6E912809-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Hitokotonusi"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Hitokotonusi_Artwork.png"
+   ]
+  },
+  "texupload-P4-DDD9879FB08092BA-D954CDDB6E912809-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Cherub"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Cherub_Artwork.png"
+   ]
+  },
+  "texupload-P4-346252701433F8DE-82A92582BE897B1B-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Yatagarasu"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Yatagarasu_Artwork.png"
+   ]
+  },
+  "texupload-P4-A04462C9E75EB421-614B281CEC862DA7-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Feng_Huang"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Feng_Huang_Artwork.png"
+   ]
+  },
+  "texupload-P4-97334A60FB2EE0E5-D41B2848780EBC78-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Barong"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Barong_Artwork.png"
+   ]
+  },
+  "texupload-P4-6F843EFDFDEFA4D1-82ADD78A1CB975CF-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Chimera"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Chimera_Artwork.png"
+   ]
+  },
+  "texupload-P4-5E89689AF13B71F7-C75E8617C3DB6B16-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Nandi"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Nandi_Artwork.png"
+   ]
+  },
+  "texupload-P4-9F56A5874F07EE64-D954CDDB6E912809-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Qilin"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Qilin_Artwork.png"
+   ]
+  },
+  "texupload-P4-46721298AD4435C3-2BF569D2D5C3536C-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Unicorn"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Unicorn_Artwork.png"
+   ]
+  },
+  "texupload-P4-563D9E4717DC3353-91C64E87F67D2947-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Cyak"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Cyak_Artwork.png"
+   ]
+  },
+  "texupload-P4-026BBE3145782D72-41DC79950D7A4261-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Pyro_Jack"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Pyro_Jack_Artwork.png"
+   ]
+  },
+  "texupload-P4-1D73497E5F1E6E48-A932E91992A84948-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Jack_Frost"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Jack_Frost_Artwork.png"
+   ]
+  },
+  "texupload-P4-7D95B5D7BE0424AF-BB89751BB9366CCC-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Atlas"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Atlas_Artwork.png"
+   ]
+  },
+  "texupload-P4-7B1E87EA0251B906-17F2D6CB41140D82-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Mara"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Mara_Artwork.png"
+   ]
+  },
+  "texupload-P4-A18C7AF428C8A21D-D4565F1030F6C0D4-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Bael"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Bael_Artwork.png"
+   ]
+  },
+  "texupload-P4-12F39EA6CF8F6835-DB89F71B87BCC0A5-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Dagon"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Dagon_Artwork.png"
+   ]
+  },
+  "texupload-P4-956BAE16707A33D7-1FDE557C96F9142F-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Fafnir"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Fafnir_Artwork.png"
+   ]
+  },
+  "texupload-P4-A244627FEEE9C695-FD139ECA40E80D8F-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Backbeard"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Backbeard_Artwork.png"
+   ]
+  },
+  "texupload-P4-2EE0F2E863C70DFA-5FBC5E4785D6114F-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Orias"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Orias_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Orias_Artwork.png"
+   ]
+  },
+  "texupload-P4-0D594B245A11EB65-A61FCE6DE4B38037-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Thor"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Thor_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Thor_Artwork.png"
+   ]
+  },
+  "texupload-P4-35F9DEDD635F4A89-51817ECA206EAED3-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Belial"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_PS_Belial_Artwork.png",
+    "mw/demons/art/SMT1_SFC_Belial_Artwork.png"
+   ]
+  },
+  "texupload-P4-B96C5FA6EC42CC29-38637F468D7A4886-50x98-0-0-200x98-P0-15": {
+   "names": [
+    "Ladon"
+   ],
+   "art": [
+    "mw/demons/art/SMT1_SFC_Ladon_Artwork.png"
+   ]
   }
  },
  "unnamed": [

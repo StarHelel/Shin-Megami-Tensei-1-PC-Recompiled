@@ -1,13 +1,15 @@
 """Frame 1 of every battle sprite on a flat magenta square, without the ground line: the input of the frame 2 edit.
-Run in the repository root, after `NOBAR=1` batch.py wrote the figures without the line to cache/artwork/nobar."""
+Run in the repository root, after `NOBAR=1` batch.py wrote the figures without the line to cache/artwork/nobar.
+  frames_input.py [index ...]     (default: every sheet; FINAL=<folder of the approved sheets>)"""
 import sys,json,os,numpy as np; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image,ImageDraw
 from scipy import ndimage as nd
 from shadow import shadow_mask
 from concurrent.futures import ProcessPoolExecutor
 A=json.load(open(os.path.join(sys.path[0],'data','frames_sheets.json')))['pairs']; K={'magenta':(255,0,255),'green':(0,255,0),'blue':(0,0,255),'yellow':(255,255,0),'cyan':(0,255,255)}
+FINAL=os.environ.get('FINAL','cache/artwork/final')
 def one(i):
-    n=A[i]; f=np.array(Image.open(f'cache/artwork/final/{n}.png').convert('RGBA')); nat=np.array(Image.open(f'cache/artwork/native/{n}.png').convert('RGBA')).astype(np.float32)/255
+    n=A[i]; f=np.array(Image.open(f'{FINAL}/{n}.png').convert('RGBA')); nat=np.array(Image.open(f'cache/artwork/native/{n}.png').convert('RGBA')).astype(np.float32)/255
     S=f.shape[0]/nat.shape[0]; f=np.array(Image.fromarray(f).resize((nat.shape[1]*9,nat.shape[0]*9),Image.LANCZOS)) if S!=9 else f
     a=f[...,3]>20; iou=None; p=f'cache/artwork/nobar/{n}.png'
     if os.path.exists(p):
@@ -35,9 +37,11 @@ def one(i):
     return i,dict(name=n,key=key,way=way,iou=None if iou is None else round(float(iou),3),sep=float(sc[key]))
 if __name__=='__main__':
     os.makedirs('cache/artwork/frames/in',exist_ok=True)
-    with ProcessPoolExecutor(8) as ex: J=dict(ex.map(one,range(len(A))))
-    json.dump(J,open('cache/artwork/frames/meta.json','w'),indent=0)
+    with ProcessPoolExecutor(8) as ex: J=dict(ex.map(one,[int(x) for x in sys.argv[1:]] or range(len(A))))
+    M='cache/artwork/frames/meta.json'; old=json.load(open(M)) if os.path.exists(M) and sys.argv[1:] else {}
+    json.dump({**old,**{str(k):v for k,v in J.items()}},open('cache/artwork/frames/meta.json','w'),indent=0)
     import collections; print(collections.Counter((v['key'],v['way']) for v in J.values()),[(i,v['iou']) for i,v in J.items() if v['way']=='mascara'],[(i,v['sep']) for i,v in J.items() if v['sep']<150])
+    if sys.argv[1:]: sys.exit()
     P=json.load(open('tools/textures/artwork/data/plan.json'))['plan']
     for pg in range(0,len(A),36):
         S=Image.new('RGB',(1980,960)); d=ImageDraw.Draw(S)
