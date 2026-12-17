@@ -14,7 +14,7 @@
    (faithful colours and faces) and 4x-SGI (sharp outlines, 90s sprites), and the result is Rebout's colours plus
    SGI's fine detail (Rebout blurred + SGI minus SGI blurred, gaussian sigma 3 at 4x); the cut-out comes from the
    native alpha through xBR. The models are downloaded from their authors' links and converted to ncnn by
-   esrgan_ncnn.py at install time (tools/deps.json "models").
+   esrgan_ncnn.py at install time (tools/deps_dev.json "models").
    Text and interface pixel art (fonts, HUD sheet, icons, digits: PIXEL_RANGES) skips the AI, which bent glyphs
    and shifted colours (2026-12-07): it goes through xBR 3x twice (= 9x), which keeps each glyph's exact shape and
    smooths its outline; the alpha goes through the same xBR so the cut-out edge follows the smoothed outline.
@@ -31,7 +31,7 @@
 6. The pack appears at <root>/textures/SLPS-03170/replacements only when complete (built in replacements.tmp, then
    renamed), so the launcher never offers a half-built pack.
 
-Needs third_party/realesrgan (tools/deps.json) and ffmpeg (third_party/ffmpeg or PATH). Fails loudly otherwise.
+Needs third_party/realesrgan (tools/deps_dev.json) and ffmpeg (third_party/ffmpeg or PATH). Fails loudly otherwise.
 """
 import argparse
 import concurrent.futures

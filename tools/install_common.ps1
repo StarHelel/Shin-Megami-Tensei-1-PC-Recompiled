@@ -111,8 +111,6 @@ function Find-TranslationPatch([string]$discDir) {
     }
     return $null
 }
-# Real-ESRGAN (texture upscaling) runs on Vulkan: the GPU driver installs vulkan-1.dll
-function Test-Vulkan { return Test-Path "$env:SystemRoot\System32\vulkan-1.dll" }
 function Get-FreeGB([string]$dir) {
     $d = (Get-Item -LiteralPath $dir).PSDrive
     return [math]::Floor($d.Free / 1GB)

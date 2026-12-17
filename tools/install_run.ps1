@@ -44,16 +44,12 @@ if (-not $Patch) { Fail "Não achei o patch de tradução inglesa ($($profile.tr
 $psha = (Get-FileHash -Algorithm SHA1 $Patch).Hash.ToLower()
 if ($psha -ne $profile.translation.patch_sha1) { Fail "O patch '$Patch' não é a tradução inglesa v1.1 esperada (SHA-1 $psha)." }
 Write-Output "ok: disco e patch conferem"
-# space: PSXRecomp + toolchain (~2 GB), the program (~1 GB), 4K textures (~3 GB) plus their work files while they are made
-# (-NoTextures, the launcher's "Gerar as texturas em 4K" unticked: the program only, with the game's own textures)
-$needGB = if ($NoTextures -or (Test-Path "$root\textures\SLPS-03170\replacements")) { 4 } else { 20 }
+# space: PSXRecomp + toolchain (~2 GB), the program (~1 GB), the 4K texture pack (2 GB .zip + 2 GB unpacked)
+# (-NoTextures, the launcher's "Baixar as texturas em 4K" unticked: the program only, with the game's own textures)
+$needGB = if ($NoTextures -or (Test-Path "$root\textures\SLPS-03170\replacements")) { 4 } else { 10 }
 $freeGB = Get-FreeGB $root
 if ($freeGB -lt $needGB) { Fail "Pouco espaço livre no disco da pasta do Kongo: $freeGB GB; a instalação precisa de uns $needGB GB." }
 Write-Output "ok: $freeGB GB livres"
-# the AI upscaler (Real-ESRGAN) runs on Vulkan; without it the textures step would fail after the long build
-if (-not $NoTextures -and -not (Test-Vulkan)) {
-    Fail 'A placa de vídeo não tem Vulkan (vulkan-1.dll ausente): atualize o driver da placa de vídeo e rode a instalação de novo.'
-}
 
 # ---- 1. tools the installer itself needs (Python, Git)
 Write-Output '@@STEP tools'
@@ -132,12 +128,10 @@ Run $python @("$root\third_party\psxrecomp\psxrecomp_cli.py", 'generate', '--con
 Write-Output '@@STEP build'
 Run $python @("$root\third_party\psxrecomp\psxrecomp_cli.py", 'rebuild', '--config', "$proj\game.toml", '--project-root', $proj, '--build-dir', "$proj\build-release", '--no-pgo')
 
-# ---- 5. AI upscaler (textures are upscaled to 4K from the game's own images on this PC: tools\textures)
-Write-Output '@@STEP upscaler'
+# ---- 5. FFmpeg, used for the battle music remix
+Write-Output '@@STEP music'
 foreach ($f in $deps.files | Where-Object { -not $_.when }) {
     $dst = "$root\$($f.unzip)"
-    # without textures only FFmpeg is needed (the battle music remix); the AI tools (Real-ESRGAN, RIFE) are skipped
-    if ($NoTextures -and $f.unzip -ne 'third_party/ffmpeg') { Write-Output "pulado: $($f.name) (instalação sem texturas 4K)"; continue }
     if (Test-Path $dst) { Write-Output "ok: $($f.name)"; continue }
     $zip = "$root\build\dl_" + [IO.Path]::GetFileName($f.url)
     Download $f.url $zip
@@ -146,24 +140,6 @@ foreach ($f in $deps.files | Where-Object { -not $_.when }) {
     }
     Expand-Archive -Path $zip -DestinationPath $dst -Force
     Remove-Item $zip
-}
-# ESRGAN models for demons and characters (T081): downloaded from their authors' links, checked, converted to ncnn
-if (-not $NoTextures) {
-    foreach ($m in $deps.models) {
-        $out = "$root\third_party\realesrgan\models"
-        if ((Test-Path "$out\$($m.file).bin") -and (Test-Path "$out\$($m.file).param")) { Write-Output "ok: $($m.name)"; continue }
-        $pth = "$root\build\dl_$($m.file).pth"
-        Download $m.url $pth
-        if ((Get-FileHash $pth -Algorithm SHA256).Hash -ne $m.sha256) {
-            Remove-Item $pth; Fail "$($m.name): o arquivo baixado não confere (SHA-256 diferente do esperado)."
-        }
-        Run $python @('-I', "$root\tools\textures\esrgan_ncnn.py", $pth, $out, $m.file)
-        Remove-Item $pth
-    }
-}
-if (-not $NoTextures -and (Test-Path "$root\tools\textures\make_pack.py")) {
-    Write-Output '@@STEP textures'
-    Run $python @('-I', "$root\tools\textures\make_pack.py", $root)
 }
 # battle music remix (T071): music\battle_remix.mp3 -> build-release\music\battle_remix.kbgm (skipped without it)
 Run $python @('-I', "$root\tools\music\make_music.py", $root)
@@ -211,5 +187,14 @@ foreach ($f in $deps.files | Where-Object { $_.when -eq 'fsr' }) {
         }
     }
     Write-Output "ok: $($f.name)"
+}
+
+# ---- 8. HD packs (4K textures, 4K movies) from the maintainer's Google Drive (deps.json "packs"), checked by SHA-256.
+#         Last on purpose: if the download fails the game is already installed, and running again resumes it
+if (-not $NoTextures) {
+    Write-Output '@@STEP packs'
+    $ErrorActionPreference = 'Continue'
+    & $python -I "$root\tools\get_pack.py" $root 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0) { Fail 'O jogo está instalado, mas o pacote HD não foi baixado por inteiro (veja o motivo no log). Clique em Reparar / atualizar para continuar o download.' }
 }
 Write-Output '@@DONE'

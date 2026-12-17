@@ -1,10 +1,10 @@
 {
-  "_comment": "Everything the installer may download (tools/install_run.ps1). Only these URLs are ever fetched. Pinned versions. 'sha256': null = recorded on first download in build/download_hashes.txt. Nothing here is redistributed by Kongo (Constitution art. I.3).",
+  "_comment": "Everything the installer may download (tools/install_run.ps1). Only these URLs are ever fetched. Pinned versions. 'sha256': null = recorded on first download in build/download_hashes.txt. Third-party programs are not redistributed by Kongo; 'packs' are the maintainer's own HD packs on Google Drive (Constitution art. I.3). The AI tools that make those packs are in deps_dev.json.",
   "winget": [
     { "id": "Git.Git", "check": "git", "why": "baixar o PSXRecomp (e o bash que os scripts dele usam)",
       "fallback": { "url": "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.2/Git-2.47.1.2-64-bit.exe",
                     "args": "/VERYSILENT /NORESTART /CURRENTUSER" } },
-    { "id": "Python.Python.3.12", "check": "python", "why": "ferramentas do disco, do PSXRecomp e das texturas",
+    { "id": "Python.Python.3.12", "check": "python", "why": "ferramentas do disco, do PSXRecomp e dos pacotes HD",
       "fallback": { "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe",
                     "args": "/quiet InstallAllUsers=0 PrependPath=1 Include_launcher=0" } }
   ],
@@ -15,26 +15,20 @@
   ],
   "toolchain": { "name": "cmake-clang-v1 (RetroPorting-Toolchains)", "how": "psxrecomp_cli.py ensure-toolchain",
                  "why": "clang, CMake e Ninja usados para compilar o jogo" },
-  "models": [
-    { "name": "4x-Rebout (LyonHrt, OpenModelDB)", "file": "4x-Rebout", "source": "https://openmodeldb.info/models/4x-Rebout",
-      "url": "https://drive.usercontent.google.com/download?id=1WXJQzqVGTKaX_8_Ma1hJ45W5nUkZBGFu&export=download&confirm=t",
-      "sha256": "C36A14DDB51AE094324A53B67C345DA2D6B6BBF6A2249726056D5B94BDEDAB05", "license": "CC-BY-NC-SA-4.0",
-      "why": "IA dos demônios e personagens (cores e rostos fiéis), convertida para ncnn por tools/textures/esrgan_ncnn.py" },
-    { "name": "4x-SGI (OpenModelDB)", "file": "4x-SGI", "source": "https://openmodeldb.info/models/4x-SGI",
-      "url": "https://drive.usercontent.google.com/download?id=1kNSz5f2_krdlsJ700DwH78OEPYkkcjW5&export=download&confirm=t",
-      "sha256": "D6745BF5E30F5387B605A44EAA72B5E26585D145F516A9B377788B9C633EEC58", "license": "GPL-3.0-only",
-      "why": "IA dos demônios e personagens (contornos nítidos), convertida para ncnn por tools/textures/esrgan_ncnn.py" }
+  "packs": [
+    { "id": "textures", "name": "Texturas 4K",
+      "url": "https://drive.usercontent.google.com/download?id=1GUPQATwqungQZ6AWJwnOD6Jy8_SxgJBN&export=download&confirm=t",
+      "size": 2237394636, "sha256": "BF1D5B0D778674E659D31AFA7E909130B01DC4E2B8A45DD8BE542139F6E11863", "files": 2454,
+      "zip_root": "textures/SLPS-03170", "dir": "textures/SLPS-03170",
+      "why": "texturas em 4K (tools/get_pack.py)" },
+    { "id": "fmv", "name": "Vídeos 4K (FMVs)", "url": null, "size": null, "sha256": null, "files": null,
+      "zip_root": "fmv_hd", "dir": "port/Kongo/build-release/fmv_hd",
+      "why": "vídeos em 4K (tools/get_pack.py); pulado enquanto não houver link" }
   ],
   "files": [
-    { "name": "Real-ESRGAN ncnn Vulkan", "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
-      "sha256": "ABC02804E17982A3BE33675E4D471E91EA374E65B70167ABC09E31ACB412802D", "unzip": "third_party/realesrgan", "license": "BSD-3-Clause (models: BSD-3-Clause)", "required": true,
-      "why": "upscaling por IA das texturas do jogo, feito no PC do usuário" },
     { "name": "FFmpeg 7.1 essentials (gyan.dev)", "url": "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip",
       "sha256": null, "unzip": "third_party/ffmpeg", "license": "GPL-3.0 (build); used as a separate program, not linked or redistributed", "required": true,
-      "why": "ampliar as texturas de 4× para 9× depois da IA e decodificar as FMVs (tools/textures, tools/fmv)" },
-    { "name": "RIFE ncnn Vulkan", "url": "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip",
-      "sha256": "D8E4D772D26CD8006EF0AD0BC82EB191B53C68677D1AE2F42506D74CBBBEA606", "unzip": "third_party/rife", "license": "MIT", "required": true,
-      "why": "interpolação por IA das FMVs de 15 para 30 FPS, feita no PC do usuário (tools/fmv)" },
+      "why": "converter o remix da música de batalha (tools/music)" },
     { "name": "NVIDIA Streamline SDK (DLSS)", "url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
       "sha256": null, "unzip": "third_party/streamline", "license": "NVIDIA RTX SDKs license",
       "required": false, "when": "rtx", "local": "C:\\DLSS",

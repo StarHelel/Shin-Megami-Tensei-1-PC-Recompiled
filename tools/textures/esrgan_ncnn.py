@@ -5,7 +5,7 @@ realesrgan-ncnn-vulkan loads, without PyTorch (T081).
     python esrgan_ncnn.py <model.pth> <out_dir> <name>    ->  <out_dir>/<name>.param + <name>.bin
 
 The players' PCs only have realesrgan-ncnn-vulkan (any Vulkan GPU), and Kongo never redistributes third-party
-weights (tools/deps.json), so the installer downloads each model from its author's link and converts it here.
+weights (tools/deps_dev.json), so the installer downloads each model from its author's link and converts it here.
 `esrgan_x4.param` is the network (made once by pnnx from these models; every model of this architecture has the same
 graph) and `esrgan_x4.order` lists the 351 convolutions in the order ncnn reads their weights. The .bin is, for each
 convolution: fp16 tag 0x01306B47 + weights as fp16 (padded to 4 bytes), then the bias as fp32. Checked 2026-12-14 on

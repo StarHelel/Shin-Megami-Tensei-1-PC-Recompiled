@@ -19,21 +19,23 @@ seu próprio disco. O jogo é recompilado **no seu PC** durante a instalação.
   batalha) dá para voltar à música original.
 - Base: [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp) (PolyForm Noncommercial).
 - AMD FSR 3.1 (FidelityFX SDK) e NVIDIA DLSS (Streamline): baixados dos sites oficiais durante a instalação.
-- Upscaling por IA dos demônios e personagens: os modelos ESRGAN [4x-Rebout](https://openmodeldb.info/models/4x-Rebout)
-  de LyonHrt (CC BY-NC-SA 4.0) e [4x-SGI](https://openmodeldb.info/models/4x-SGI) (GPL-3.0), baixados dos links dos
-  autores durante a instalação; as demais texturas usam o [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN).
+- Pacote de texturas 4K: demônios e personagens vêm da arte oficial (© **Atlus**; imagens da
+  [Megami Tensei Wiki](https://megatenwiki.com)), com edição por IA no segundo quadro da animação (Qwen-Image). As
+  demais texturas são ampliações por IA feitas com [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN),
+  [4x-Rebout](https://openmodeldb.info/models/4x-Rebout) de LyonHrt (CC BY-NC-SA 4.0) e
+  [4x-SGI](https://openmodeldb.info/models/4x-SGI) (GPL-3.0). Só para uso não comercial.
 
 ## Requisitos
 
 - Windows 10 ou 11, 64 bits.
-- Placa de vídeo com **DirectX 12** e **Vulkan** (qualquer placa NVIDIA, AMD ou Intel dos últimos anos, com o
-  driver atualizado). O Vulkan é usado só na instalação, pelo upscaler de IA das texturas.
-- Uns **20 GB livres** no disco onde fica esta pasta (uns **4 GB** sem as texturas 4K), e internet durante a instalação.
+- Placa de vídeo com **DirectX 12** (qualquer placa NVIDIA, AMD ou Intel dos últimos anos, com o driver atualizado).
+- Uns **10 GB livres** no disco onde fica esta pasta (uns **4 GB** sem as texturas 4K), e internet durante a instalação
+  (só o pacote de texturas 4K tem 2 GB).
 - O `.cue`/`.bin` do **seu** disco japonês (SLPS-03170) e o patch `ShinMegamiTenseiPS1_English_v1.1.xdelta`.
 
-Python 3.11+, Git, PSXRecomp, a toolchain (clang, CMake, Ninja), o upscaler de IA, o FFmpeg, o AMD FSR e, em placas
+Python 3.11+, Git, PSXRecomp, a toolchain (clang, CMake, Ninja), o FFmpeg, o AMD FSR e, em placas
 NVIDIA RTX, o DLSS: **o instalador confere e baixa sozinho** o que faltar. A aba **Instalação** do launcher mostra, antes
-de começar, o que o PC já tem e o que falta. Se ela apontar falta de DirectX 12, Vulkan ou espaço, resolva isso antes
+de começar, o que o PC já tem e o que falta. Se ela apontar falta de DirectX 12 ou espaço, resolva isso antes
 (atualize o driver da placa de vídeo / libere espaço).
 
 ## Como instalar
@@ -42,10 +44,12 @@ de começar, o que o PC já tem e o que falta. Se ela apontar falta de DirectX 1
 2. Ponha o `.cue`/`.bin` e o patch `.xdelta` na mesma pasta (ou o patch numa pasta `translation` ao lado do disco).
 3. Abra **`SMT1.exe`** → aba **Instalação** → **Escolher...** → selecione o `.cue` ou `.bin`.
 4. Clique em **Instalar**. O instalador confere o disco (SHA-1) antes de baixar qualquer coisa, aplica a tradução
-   numa **cópia** do disco (o seu arquivo não é alterado), recompila o jogo e gera as texturas 4K por IA.
-   Demora: a etapa das texturas é a mais longa. O registro completo fica em `build\install.log`.
-   Para instalar só o jogo, com as texturas originais (bem mais rápido, sem precisar de Vulkan), desmarque
-   **Gerar as texturas em 4K** antes de clicar em Instalar. Dá para gerá-las depois: marque e clique em **Reparar / atualizar**.
+   numa **cópia** do disco (o seu arquivo não é alterado), recompila o jogo e, no final, baixa o pacote de
+   texturas 4K do Google Drive (2 GB, conferido por SHA-256). O registro completo fica em `build\install.log`.
+   Para instalar só o jogo, com as texturas originais, desmarque **Baixar as texturas em 4K** antes de clicar em
+   Instalar. Dá para baixá-las depois: marque e clique em **Reparar / atualizar**.
+   Se o download do pacote falhar (o Google Drive limita downloads por dia), o jogo já está instalado e funciona:
+   clique em **Reparar / atualizar** mais tarde e o download continua de onde parou.
 5. Clique em **JOGAR**.
 
 Se algo falhar, a instalação para com a explicação; rodar de novo continua de onde parou (o que já está pronto é pulado).
@@ -90,7 +94,7 @@ extra): o jogo continua com a música original.
 | OpenGL + DirectX 12 (padrão) | imagem feita em OpenGL e apresentada em DirectX 12: **DLSS** (DLAA + Frame Generation 2x) em placas RTX, **FSR** nas outras |
 | **DirectX 12 nativo** | renderizador DirectX 12 próprio do Kongo com **AMD FSR 3.1.6** em qualquer placa: AA nativo (melhor imagem) ou Quality (mais leve), + **FSR Frame Generation 3.1.6** 2x |
 
-Também: resolução interna (até 4K), 30/60 FPS, texturas 4K por IA, controles Xbox / PlayStation / Switch, cheats.
+Também: resolução interna (até 4K), 30/60 FPS, texturas 4K, controles Xbox / PlayStation / Switch, cheats.
 
 ## O que testar e relatar
 
@@ -100,7 +104,9 @@ Também: resolução interna (até 4K), 30/60 FPS, texturas 4K por IA, controles
 
 ## Limitações conhecidas
 
-- As FMVs em HD não são geradas pelo instalador (precisam de ComfyUI): as cenas de vídeo rodam na resolução original.
+- Ainda não há pacote de vídeos (FMVs) em 4K: as cenas de vídeo rodam na resolução original. Quando ficar pronto, o
+  instalador vai baixá-lo como faz com as texturas.
+- Cerca de 36 demônios ainda têm o visual antigo, ampliado por IA, em vez da arte oficial.
 - O jogo completo ainda não foi verificado do começo ao fim.
 
 ## Para desenvolvedores
@@ -108,3 +114,5 @@ Também: resolução interna (até 4K), 30/60 FPS, texturas 4K por IA, controles
 Regras do projeto: [CONTRIBUTING.md](CONTRIBUTING.md). Pesquisa: [docs/RESEARCH.md](docs/RESEARCH.md). Tarefas:
 [docs/dev/tasks.md](docs/dev/tasks.md). Mudanças no PSXRecomp: [docs/UPSTREAM.md](docs/UPSTREAM.md).
 Launcher: `bash tools/launcher/build.sh` (MSYS2 UCRT64 em `C:\msys64`). Testes: `python -I tests/run_all.py`.
+Os pacotes HD que o instalador baixa estão em `tools/deps.json` (`packs`); as ferramentas de IA que os criam, em
+`tools/deps_dev.json`.

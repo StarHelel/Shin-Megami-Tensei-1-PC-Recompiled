@@ -1,0 +1,21 @@
+{
+  "_comment": "AI tools used by the maintainer to make the HD packs (tools/textures, tools/fmv). The installer never downloads them: unpack each into its 'unzip' folder by hand.",
+  "models": [
+    { "name": "4x-Rebout (LyonHrt, OpenModelDB)", "file": "4x-Rebout", "source": "https://openmodeldb.info/models/4x-Rebout",
+      "url": "https://drive.usercontent.google.com/download?id=1WXJQzqVGTKaX_8_Ma1hJ45W5nUkZBGFu&export=download&confirm=t",
+      "sha256": "C36A14DDB51AE094324A53B67C345DA2D6B6BBF6A2249726056D5B94BDEDAB05", "license": "CC-BY-NC-SA-4.0",
+      "why": "IA dos demônios e personagens (cores e rostos fiéis), convertida para ncnn por tools/textures/esrgan_ncnn.py" },
+    { "name": "4x-SGI (OpenModelDB)", "file": "4x-SGI", "source": "https://openmodeldb.info/models/4x-SGI",
+      "url": "https://drive.usercontent.google.com/download?id=1kNSz5f2_krdlsJ700DwH78OEPYkkcjW5&export=download&confirm=t",
+      "sha256": "D6745BF5E30F5387B605A44EAA72B5E26585D145F516A9B377788B9C633EEC58", "license": "GPL-3.0-only",
+      "why": "IA dos demônios e personagens (contornos nítidos), convertida para ncnn por tools/textures/esrgan_ncnn.py" }
+  ],
+  "files": [
+    { "name": "Real-ESRGAN ncnn Vulkan", "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
+      "sha256": "ABC02804E17982A3BE33675E4D471E91EA374E65B70167ABC09E31ACB412802D", "unzip": "third_party/realesrgan", "license": "BSD-3-Clause (models: BSD-3-Clause)", "required": true,
+      "why": "upscaling por IA das texturas do jogo, feito no PC do usuário" },
+    { "name": "RIFE ncnn Vulkan", "url": "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip",
+      "sha256": "D8E4D772D26CD8006EF0AD0BC82EB191B53C68677D1AE2F42506D74CBBBEA606", "unzip": "third_party/rife", "license": "MIT", "required": true,
+      "why": "interpolação por IA das FMVs de 15 para 30 FPS, feita no PC do usuário (tools/fmv)" }
+  ]
+}

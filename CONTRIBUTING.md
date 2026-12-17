@@ -12,8 +12,10 @@ are written in PT-BR where they are aimed at players (README, installer, launche
    recompiled C (`generated/`), the patched disc, extracted files, textures (original, upscaled or the controller
    button layouts made from them), captures showing assets.
 2. Everything derived lives in `disc/`, `generated/`, `build/`, `cache/`, `textures/`, `save/`, ignored by git.
-3. Third-party downloads (PSXRecomp, toolchain, AI upscaler models, NVIDIA Streamline / DLSS) are fetched by the
-   user's own installer from their authors and never committed or redistributed.
+3. Third-party programs (PSXRecomp, toolchain, FFmpeg, NVIDIA Streamline / DLSS) are fetched by the user's own
+   installer from their authors and never committed or redistributed. The HD packs (4K textures, 4K movies) are made
+   by the maintainer and hosted on the maintainer's Google Drive, outside this repository and its releases; the
+   installer downloads them, pinned by size and SHA-256 (`tools/deps.json`, `packs`).
 4. Allowed: addresses, sizes, hashes, file names, texture hashes (`games/smt1/profile.json`).
 5. `tools/package_guard.py` refuses to package a folder holding a derived file.
 
@@ -60,3 +62,6 @@ are written in PT-BR where they are aimed at players (README, installer, launche
 
 - 2026-12-02 — Created from Mantra's. Art. III.1: PolyForm Noncommercial instead of GPL-3.0, because PSXRecomp
   (the most mature PS1 static recompiler, 15+ shipped ports) uses it. Art. II.2: OpenBIOS replaces "no BIOS".
+- 2026-12-17 — Art. I.3: the HD packs are downloaded from the maintainer's Google Drive instead of being generated on
+  each player's PC. The demon sprites are fitted and edited by hand from the official artwork, which a player's PC
+  cannot reproduce, and the artwork cannot be in git.
