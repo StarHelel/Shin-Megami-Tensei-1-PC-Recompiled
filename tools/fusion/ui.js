@@ -5,6 +5,8 @@ const BY = {}, SK = {};
 DATA.demons.forEach(d => { BY[d.id] = d; });
 DATA.skills.forEach(s => { SK[s.site] = s; });
 BY[E.PASCAL] = { id: E.PASCAL, race: -1, lvl: 0, lc: 1, game: "Pascal", site: "Pascal", event: true };
+// The Android app's page has <html class="touch">: cards instead of tables, a bar at the bottom, taps instead of hover.
+const TOUCH = document.documentElement.classList.contains("touch");
 const LIST = DATA.demons.filter(d => d.site), IDS = LIST.map(d => d.id);
 
 let mode = "game";
@@ -91,6 +93,11 @@ function trios(test, fix) {
 
 /* ---------- navigation ---------- */
 const PAGES = [["demons", "Demons"], ["calc", "Calculator"], ["skills", "Skills"], ["races", "Race Chart"], ["triple", "Triple Chart"], ["rules", "How Fusion Works"]];
+const ICON = { // bottom bar of the touch version
+  demons: "M4 6h16M4 12h16M4 18h10", calc: "M12 5v14M5 12h14", skills: "M13 3 5 14h6l-1 7 8-11h-6z",
+  races: "M4 4h16v16H4zM4 10h16M10 4v16", rules: "M6 4h11a1 1 0 0 1 1 1v15H7a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM9 8h6M9 12h6",
+};
+const BAR = [["demons", "Demons", ["demon"]], ["calc", "Calculator", []], ["skills", "Skills", []], ["races", "Charts", ["triple"]], ["rules", "Rules", []]];
 const V = { page: "demons", demon: null, list: { q: "", sort: "race", race: "", lc: "", cond: false }, calc: [null, null, null], tab: "f2", sq: "", sel: "", ssort: "element" };
 const back = [], main = $("#main");
 function go(p, x = {}) {
@@ -99,12 +106,18 @@ function go(p, x = {}) {
   Object.assign(V, { page: p }, x);
   draw(); main.scrollTop = 0;
 }
-function goBack() {
+function goBack() { // false: nothing to go back to
+  if (TOUCH) {
+    hideTip();
+    if (sheet) { closeSheet(); return true; }
+  }
   const b = back.pop();
-  if (!b) return;
+  if (!b) return false;
   V.page = b.page; V.demon = b.demon; V.tab = b.tab;
   draw(); main.scrollTop = b.y;
+  return true;
 }
+window.appBack = goBack; // Android's back button (MainActivity.java)
 $("#back").onclick = goBack;
 addEventListener("keydown", e => {
   if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); goBack(); }
@@ -112,6 +125,7 @@ addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches("tr[data-d]")) e.target.click();
 });
 addEventListener("mouseup", e => { if (e.button === 3) { e.preventDefault(); goBack(); } });
+if (TOUCH) [...$("#names").options].forEach((o, i) => { o.textContent = ["Game names", "Site names"][i]; });
 $("#names").value = mode;
 $("#names").onchange = e => {
   mode = e.target.value;
@@ -134,8 +148,47 @@ function seg(el, cur, set) {
   });
 }
 const segHtml = (id, L) => `<label>Sort by <span class="seg" id="${id}">${L.map(([k, t]) => `<button data-s="${k}">${t}</button>`).join("")}</span></label>`;
+/* ---------- touch version: hints on tap, full-screen demon picker ---------- */
+let tip = null, tipTm = 0, sheet = null;
+function hideTip() { if (tip) { tip.remove(); tip = null; clearTimeout(tipTm); } }
+function showTip(text) {
+  hideTip();
+  tip = document.createElement("div"); tip.className = "tip"; tip.setAttribute("role", "status"); tip.textContent = text;
+  document.body.append(tip);
+  tipTm = setTimeout(hideTip, 6000);
+}
+function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
+function pickSheet(title, list, done) {
+  closeSheet();
+  sheet = document.createElement("div"); sheet.className = "sheet";
+  sheet.innerHTML = `<div class="shead"><button class="btn" aria-label="Close">&#8592;</button><input type="search" placeholder="${title}: name or race" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div class="slist"></div>`;
+  const inp = $("input", sheet), box = $(".slist", sheet);
+  const fill = () => {
+    const q = fold(inp.value);
+    box.innerHTML = list.filter(d => hit(d, q)).map(d => `<button data-k="${d.id}"><span class="lv">${d.lvl || "–"}</span><span><b class="${LC[d.lc]}">${esc(nm(d))}</b><small>${d.event ? "story event" : RN(d.race)}</small></span></button>`).join("") || '<div class="empty">No demon found.</div>';
+    box.scrollTop = 0;
+  };
+  inp.oninput = fill;
+  $(".btn", sheet).onclick = closeSheet;
+  box.onclick = e => { const b = e.target.closest("[data-k]"); if (b) { closeSheet(); done(+b.dataset.k); } };
+  fill();
+  document.body.append(sheet);
+}
+if (TOUCH) {
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[title]");
+    if (t && !e.target.closest("[data-d],select,input,header")) showTip(t.title); else hideTip();
+  });
+  main.addEventListener("scroll", hideTip, { passive: true });
+}
+function drawTouchNav() {
+  $("#nav").innerHTML = BAR.map(([k, t, more]) => `<button data-p="${k}" class="${V.page === k || more.includes(V.page) ? "on" : ""}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${t}</button>`).join("");
+  $("#ttl").textContent = V.page === "demon" ? nm(BY[V.demon]) : V.page === "races" ? "Race Chart" : V.page === "triple" ? "Triple Chart" : PAGES.find(p => p[0] === V.page)[1];
+}
+const chartTabs = () => TOUCH ? `<div class="seg wide">${[["races", "Two demons"], ["triple", "Three demons"]].map(([k, t]) => `<button class="${V.page === k ? "on" : ""}" onclick="V.page='${k}';draw();main.scrollTop=0">${t}</button>`).join("")}</div>` : "";
 function draw() {
   $("#nav").innerHTML = PAGES.map(([k, t]) => `<button data-p="${k}" class="${V.page === k || (k === "demons" && V.page === "demon") ? "on" : ""}">${t}</button>`).join("");
+  if (TOUCH) drawTouchNav();
   $("#nav").querySelectorAll("button").forEach(b => { b.onclick = () => go(b.dataset.p); });
   $("#back").disabled = !back.length;
   ({ demons: pDemons, demon: pDemon, calc: pCalc, skills: pSkills, races: pRaces, triple: pTriple, rules: pRules })[V.page]();
@@ -159,12 +212,12 @@ const RE = ["Sword", "Gun", "Fire", "Ice", "Elec", "Force", "Nerve", "Expel", "D
 const ST = ["St", "In", "Ma", "Vi", "Ag", "Lu"];
 function pDemons() {
   const o = V.list;
-  app.innerHTML = `<div class="bar"><input type="search" id="q" placeholder="Search by name or race" value="${esc(o.q)}" style="width:210px" aria-label="Search demons">
+  app.innerHTML = `<div class="bar"><input type="search" id="q" placeholder="Search by name or race" value="${esc(o.q)}" class="q" style="width:210px" aria-label="Search demons">
   ${segHtml("sort", [["race", "Race"], ["lvl", "Level"], ["name", "Name"]])}
   <select id="race" aria-label="Race"><option value="">All races</option>${DATA.races.map((r, i) => `<option value="${i}" ${o.race === String(i) ? "selected" : ""}>${RN(i)}</option>`).join("")}</select>
   <select id="lc" aria-label="Alignment"><option value="">All alignments</option>${LCN.map((t, i) => `<option value="${i}" ${o.lc === String(i) ? "selected" : ""}>${t}</option>`).join("")}</select>
   <label><input type="checkbox" id="cond" ${o.cond ? "checked" : ""}> Only with special conditions</label><span class="count" id="cnt"></span></div>
-  <table><thead><tr><th>Race</th><th class="n">Lvl</th><th>Name</th><th>Condition</th><th class="n">HP</th><th class="n">MP</th>${ST.map(x => `<th class="n hide">${x}</th>`).join("")}${RE.map(x => `<th class="n res14" title="Damage taken: ${x}">${x.slice(0, 3)}</th>`).join("")}</tr></thead><tbody id="rows"></tbody></table>`;
+  <table class="cards dl"><thead><tr><th>Race</th><th class="n">Lvl</th><th>Name</th><th>Condition</th><th class="n">HP</th><th class="n">MP</th>${ST.map(x => `<th class="n hide">${x}</th>`).join("")}${RE.map(x => `<th class="n res14" title="Damage taken: ${x}">${x.slice(0, 3)}</th>`).join("")}</tr></thead><tbody id="rows"></tbody></table>`;
   const fill = () => {
     const q = fold(o.q), byName = (a, b) => nm(a).localeCompare(nm(b));
     const L = LIST.filter(d => hit(d, q) && (o.race === "" || d.race === +o.race) && (o.lc === "" || d.lc === +o.lc) && (!o.cond || hasCond(d)));
@@ -176,7 +229,7 @@ function pDemons() {
         const n = L.filter(x => x.race === last).length;
         h += `<tr class="race"><td colspan="26">${RN(last)}<small>${n} demon${n > 1 ? "s" : ""}</small></td></tr>`;
       }
-      h += `<tr class="go" tabindex="0" data-d="${d.id}"><td>${RN(d.race)}</td><td class="n">${d.lvl}</td><td><b class="${LC[d.lc]}" title="${LCN[d.lc]}">${esc(nm(d))}</b></td><td>${badge(d)}</td><td class="n">${d.hp}</td><td class="n">${d.mp}</td>${d.stats.map(x => `<td class="n hide">${x}</td>`).join("")}${[...d.resists].map((c, i) => `<td class="n res14 ${rc(c)}" title="${RE[i]}: ${RES[c]}">${RS[c]}</td>`).join("")}</tr>`;
+      h += `<tr class="go" tabindex="0" data-d="${d.id}"><td class="c-race">${RN(d.race)}</td><td class="n c-lvl">${d.lvl}</td><td class="c-name"><b class="${LC[d.lc]}" title="${LCN[d.lc]}">${esc(nm(d))}</b></td><td class="c-cond">${badge(d)}</td><td class="n c-hp">${d.hp}</td><td class="n c-hp">${d.mp}</td>${d.stats.map(x => `<td class="n hide">${x}</td>`).join("")}${[...d.resists].map((c, i) => `<td class="n res14 ${rc(c)}" title="${RE[i]}: ${RES[c]}">${RS[c]}</td>`).join("")}</tr>`;
     }
     $("#rows").innerHTML = h || '<tr><td colspan="26" class="empty">No demon matches these filters.</td></tr>';
     $("#cnt").textContent = `${L.length} of ${LIST.length} demons`;
@@ -208,11 +261,11 @@ let cache = {};
 function pDemon() {
   const d = BY[V.demon], o = other(d), ld = { l: "Light", n: "Neutral", d: "Dark" }[d.align[0].toLowerCase()];
   app.innerHTML = `<h2 class="${LC[d.lc]}">${esc(nm(d))}</h2><div class="sub">${RN(d.race)} · Level ${d.lvl} · ${ld === LCN[d.lc] ? ld : ld + "-" + LCN[d.lc]}${o !== nm(d) ? ` · also called ${esc(o)}` : ""}</div>
-  <div class="grid"><div>${condCard(d)}</div>
+  ${TOUCH && E.lockOut[d.id] !== -1 ? `<button class="btn jump" onclick="$('#tabs').scrollIntoView({behavior:'smooth'})">See the recipes &#8595;</button>` : ""}<div class="grid"><div>${condCard(d)}</div>
   <div class="card"><h3>Stats</h3><div class="stats">${box("HP", d.hp)}${box("MP", d.mp)}${box("CP", d.cp)}${ST.map((k, i) => box(k, d.stats[i])).join("")}</div>
   <div class="stats" style="margin-top:8px">${["Attack", "Min hits", "Max hits", "Phys. atk", "Phys. hit", "Defense", "Evasion", "Mag. atk", "Mag. hit"].map((k, i) => box(k, d.atks[i])).join("")}</div><div class="sub" style="margin:10px 0 0">Drop: ${esc(item(d.drop))}</div></div>
   <div class="card"><h3>Damage taken</h3><div class="stats">${[...d.resists].map((c, i) => box(RE[i], RES[c], rc(c))).join("")}</div></div></div>
-  <div class="card"><h3>Skills</h3>${d.skills.length ? `<table><tbody>${d.skills.map(k => { const s = SK[k]; return `<tr><td><b>${esc(s[mode])}</b></td><td>${s.element}</td><td>${cost(s)}</td><td>${s.power ? "Power " + s.power : ""}</td><td>${esc(s.effect || "")}</td><td>${esc(s.target || "")}</td></tr>`; }).join("")}</tbody></table>` : '<span class="sub">No skills.</span>'}</div>
+  <div class="card"><h3>Skills</h3>${d.skills.length ? `<table class="cards ds"><tbody>${d.skills.map(k => { const s = SK[k]; return `<tr><td><b>${esc(s[mode])}</b></td><td>${s.element}</td><td>${cost(s)}</td><td>${s.power ? "Power " + s.power : ""}</td><td>${esc(s.effect || "")}</td><td>${esc(s.target || "")}</td></tr>`; }).join("")}</tbody></table>` : '<span class="sub">No skills.</span>'}</div>
   <div class="tabs" id="tabs" role="tablist"></div><div id="rec"></div>`;
   const no = E.lockOut[d.id] === -1, nouse = E.lockIn[d.id] === -1;
   const TB = [["f2", "How to fuse: 2 demons", no], ["f3", "How to fuse: 3 demons", no], ["fr", "Random 3-demon", !POOL.includes(d.id)],
@@ -222,9 +275,11 @@ function pDemon() {
   const show = () => {
     $("#tabs").innerHTML = TB.map(([k, t]) => `<button role="tab" data-t="${k}" class="${V.tab === k ? "on" : ""}">${t}</button>`).join("");
     $("#tabs").querySelectorAll("button").forEach(b => { b.onclick = () => { V.tab = b.dataset.t; show(); }; });
+    if (TOUCH) { const on = $("#tabs .on"); $("#tabs").scrollLeft = on.offsetLeft - 16; }
     $("#rec").innerHTML = '<div class="empty">Working out the recipes…</div>';
     const t = V.tab;
-    setTimeout(() => { if (V.page === "demon" && V.demon === d.id && V.tab === t) table(d, t, recipes(d, t)); }, 0);
+    const work = () => { if (V.page === "demon" && V.demon === d.id && V.tab === t) table(d, t, recipes(d, t)); };
+    if (TOUCH) requestAnimationFrame(() => setTimeout(work, 0)); else setTimeout(work, 0); // phones: paint the message first
   };
   show();
 }
@@ -268,11 +323,11 @@ function table(d, tab, R) {
     u2: "What you get by adding one more demon.", u3: "What you get by adding two more demons.",
   }[tab];
   $("#rec").innerHTML = `${intro ? `<div class="sub" style="margin-bottom:10px">${intro}${R.fails ? ` ${num(R.fails)} combination${R.fails > 1 ? "s" : ""} cannot be fused and ${R.fails > 1 ? "are" : "is"} not listed.` : ""}</div>` : ""}
-  <div class="bar"><input type="search" id="rq" placeholder="Filter: ingredient${use ? " or result" : ""}" style="width:220px" aria-label="Filter recipes" title="Separate several demons with a comma">
+  <div class="bar"><input type="search" id="rq" placeholder="Filter: ingredient${use ? " or result" : ""}" class="q" style="width:220px" aria-label="Filter recipes" title="Separate several demons with a comma">
   <label>Ingredients up to level <input id="rm" type="number" min="1" max="99" style="width:74px"></label>
   <label>Sort by <select id="rs">${use ? '<option value="res">Result level, high to low</option><option value="resl">Result level, low to high</option>' : ""}<option value="sum">Lowest total level</option><option value="max">Lowest top level</option><option value="race">Ingredient race</option></select></label>
   <label><input type="checkbox" id="rc"> Hide recipes with story conditions</label><span class="count" id="rn"></span></div>
-  <table><thead id="rh"></thead><tbody id="rb"></tbody></table><div class="pager" id="rp"></div>`;
+  <table class="cards rec"><thead id="rh"></thead><tbody id="rb"></tbody></table><div class="pager" id="rp"></div>`;
   const top = r => r.odds ? Math.max(...Object.keys(r.odds).map(x => +x === E.FAIL ? 0 : lv[+x])) : r.r === E.RANDOM ? -1 : lv[r.r];
   const filter = () => {
     const S = o.q.split(/[,+]/).map(fold).filter(Boolean).map(t => {
@@ -301,7 +356,7 @@ function table(d, tab, R) {
     $("#rh").innerHTML = `<tr>${Array.from({ length: k }, (_, i) => `<th>${use ? "Add" : "Ingredient " + (i + 1)}</th>`).join("")}${use ? "<th>Result</th>" : ""}${chance ? "<th>Chance</th>" : ""}<th>Notes</th></tr>`;
     $("#rb").innerHTML = ix.slice(page * PP, page * PP + PP).map(x => {
       const r = get(x), L = use ? r.i.filter(y => y !== d.id) : r.i;
-      return `<tr>${L.map(y => `<td>${link(y)}</td>`).join("")}${use ? `<td>${result(r)}</td>` : ""}${chance ? `<td>${r.p ? pct(r.p) : "Always"}</td>` : ""}<td>${tags(r.m)}${r.o ? ` <span class="tag" title="Two dark demons of equal level: the first one picked decides the result">Pick in this order: ${r.i.map(N).join(", ")}</span>` : ""}</td></tr>`;
+      return `<tr>${L.map(y => `<td class="c-ing">${link(y)}</td>`).join("")}${use ? `<td class="c-res">${result(r)}</td>` : ""}${chance ? `<td class="c-pct${r.p ? "" : " sure"}">${r.p ? pct(r.p) : "Always"}</td>` : ""}<td class="c-note">${tags(r.m)}${r.o ? ` <span class="tag" title="Two dark demons of equal level: the first one picked decides the result">Pick in this order: ${r.i.map(N).join(", ")}</span>` : ""}</td></tr>`;
     }).join("") || `<tr><td colspan="5" class="empty">${n ? "No recipe matches these filters." : "No recipe gives this demon."}</td></tr>`;
     $("#rn").textContent = ix.length === n ? `${num(n)} recipe${n === 1 ? "" : "s"}` : `${num(ix.length)} of ${num(n)} recipes`;
     const P = Math.ceil(ix.length / PP);
@@ -340,6 +395,12 @@ function pCalc() {
       drop.onmousedown = e => { e.preventDefault(); const t = e.target.closest("[data-k]"); if (t) set(L[+t.dataset.k].id); };
     };
     inp.value = text();
+    if (TOUCH) {
+      inp.readOnly = true; inp.placeholder = "Tap to choose";
+      inp.onclick = () => pickSheet("Demon " + (i + 1), opts.filter(d => !V.calc.some((x, j) => j !== i && x === d.id)), set);
+      $(`[data-x="${i}"]`).onclick = () => set(null);
+      return;
+    }
     inp.onfocus = () => { inp.select(); open(true); };
     inp.oninput = () => open(false);
     inp.onblur = () => { close(); inp.value = text(); };
@@ -408,14 +469,14 @@ function calc(P) {
 function pSkills() {
   const els = [...new Set(DATA.skills.map(s => s.element))].sort(), who = {};
   LIST.forEach(d => d.skills.forEach(k => (who[k] = who[k] || []).push(d)));
-  app.innerHTML = `<div class="bar"><input type="search" id="q" placeholder="Search skills or demons" value="${esc(V.sq)}" style="width:210px" aria-label="Search skills"><select id="el" aria-label="Element"><option value="">All elements</option>${els.map(e => `<option ${V.sel === e ? "selected" : ""}>${e}</option>`).join("")}</select>
+  app.innerHTML = `<div class="bar"><input type="search" id="q" placeholder="Search skills or demons" value="${esc(V.sq)}" class="q" style="width:210px" aria-label="Search skills"><select id="el" aria-label="Element"><option value="">All elements</option>${els.map(e => `<option ${V.sel === e ? "selected" : ""}>${e}</option>`).join("")}</select>
   ${segHtml("so", [["element", "Element"], ["name", "Name"], ["cost", "Cost"], ["power", "Power"]])}<span class="count" id="cnt"></span></div>
-  <table><thead><tr><th>Element</th><th>Name</th><th>Cost</th><th class="n">Power</th><th>Effect</th><th>Target</th><th>Known by</th></tr></thead><tbody id="rows"></tbody></table>`;
+  <table class="cards sk"><thead><tr><th>Element</th><th>Name</th><th>Cost</th><th class="n">Power</th><th>Effect</th><th>Target</th><th>Known by</th></tr></thead><tbody id="rows"></tbody></table>`;
   const fill = () => {
     const q = fold(V.sq), byName = (a, b) => a[mode].localeCompare(b[mode]);
     const L = DATA.skills.filter(s => (!V.sel || s.element === V.sel) && (!q || fold(s.game).includes(q) || fold(s.site).includes(q) || (who[s.site] || []).some(d => fold(d.game).includes(q) || fold(d.site).includes(q))));
     L.sort({ name: byName, cost: (a, b) => (a.cost || 0) - (b.cost || 0) || byName(a, b), power: (a, b) => (b.power || 0) - (a.power || 0) || byName(a, b), element: (a, b) => a.element.localeCompare(b.element) || byName(a, b) }[V.ssort]);
-    $("#rows").innerHTML = L.map(s => `<tr><td>${s.element}</td><td><b>${esc(s[mode])}</b></td><td style="white-space:nowrap">${cost(s)}</td><td class="n">${s.power || "–"}</td><td>${esc(s.effect || "")}</td><td>${esc(s.target || "")}</td><td>${s.enemy ? '<span class="tag">Enemies only</span> ' : ""}<div class="chips">${(who[s.site] || []).sort((a, b) => a.lvl - b.lvl).map(d => link(d.id)).join("")}</div></td></tr>`).join("") || '<tr><td colspan="7" class="empty">No skill matches.</td></tr>';
+    $("#rows").innerHTML = L.map(s => `<tr><td class="s-el">${s.element}</td><td class="s-nm"><b>${esc(s[mode])}</b></td><td class="s-co" style="white-space:nowrap">${cost(s)}</td><td class="n s-po">${s.power || "–"}</td><td class="s-ef">${esc(s.effect || "")}</td><td class="s-ta">${esc(s.target || "")}</td><td class="s-by">${s.enemy ? '<span class="tag">Enemies only</span> ' : ""}<div class="chips">${(who[s.site] || []).sort((a, b) => a.lvl - b.lvl).map(d => link(d.id)).join("")}</div></td></tr>`).join("") || '<tr><td colspan="7" class="empty">No skill matches.</td></tr>';
     $("#cnt").textContent = `${L.length} of ${DATA.skills.length} skills`;
   };
   $("#q").oninput = e => { V.sq = e.target.value; fill(); };
@@ -452,7 +513,7 @@ function pRaces() {
   };
   const R = [...Array(25).keys()], els = [62, 63, 64, 65, 66, 67, 68, 69];
   const mv = { 0: ["no", "–"], 1: ["bad", "▼1"], "-1": ["good", "▲1"], "-2": ["good", "▲2"] };
-  app.innerHTML = `<h2>Race Chart</h2><div class="sub">Result race of two demons. Point at a cell to read it in full. <span class="neu">=</span> same family, <span style="color:var(--warn)">yellow</span> elements, <span style="color:var(--rnd)">?</span> random. Dark races follow other rules, at the bottom of this page.</div>
+  app.innerHTML = `${chartTabs()}<h2>Race Chart</h2><div class="sub">Result race of two demons. ${TOUCH ? "Tap" : "Point at"} a cell to read it in full. <span class="neu">=</span> same family, <span style="color:var(--warn)">yellow</span> elements, <span style="color:var(--rnd)">?</span> random. Dark races follow other rules, at the bottom of this page.</div>
   <div class="chart"><table id="rt"><thead><tr><th></th>${R.map(r => `<th title="${RN(r)}">${ab(r)}</th>`).join("")}</tr></thead><tbody>${R.map(a => `<tr><th>${RN(a)}</th>${R.map(b => { const [k, t, h] = cell(a, b); return `<td class="${k}" title="${esc(h)}">${t}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>
   <div class="grid" style="margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr))"><div class="card"><h3>Element + demon</h3><div class="sub">How many ranks the demon moves inside its own race.</div><div class="chart" style="max-height:none"><table id="et"><thead><tr><th></th>${els.map(e => `<th title="${N(e)}">${esc(nm(BY[e]).slice(0, 6))}</th>`).join("")}</tr></thead><tbody>${R.filter(r => r < 23 && r !== 10).map(r => `<tr><th>${RN(r)}</th>${els.map(e => { const [k, t] = mv[elemShift(e, r)]; return `<td class="${k}">${t}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>
   <div class="card"><h3>Element + element</h3><table><tbody>${els.flatMap((a, i) => els.slice(i + 1).map(b => `<tr><td>${N(a)} + ${N(b)}</td><td>${link(T.elemPair[(a - 62) * 8 + b - 62])}</td></tr>`)).join("")}</tbody></table></div></div>
@@ -463,9 +524,9 @@ function pTriple() {
   let h = "";
   for (let a = 0; a < 8; a++) for (let b = a + 1; b < 8; b++) {
     const p = T.tribePair[a * 8 + b];
-    h += `<tr><th>${FAM[a]} + ${FAM[b]}</th>${FAM.map((f, c) => { const q = T.triRace[c * 22 + p]; return `<td class="${q === 255 ? "rnd" : ""}">${q === 255 ? "Random" : RN(q)}</td>`; }).join("")}</tr>`;
+    h += `<tr><th>${FAM[a]} + ${FAM[b]}</th>${FAM.map((f, c) => { const q = T.triRace[c * 22 + p]; return `<td class="${q === 255 ? "rnd" : ""}"${TOUCH ? ` title="${FAM[a]} + ${FAM[b]}, then ${f}: ${q === 255 ? "random result" : RN(q)}"` : ""}>${q === 255 ? "Random" : RN(q)}</td>`; }).join("")}</tr>`;
   }
-  app.innerHTML = `<h2>Triple Chart</h2><div class="sub">The two lowest-level demons choose the row. The highest-level demon chooses the column.</div><div class="chart"><table id="tt"><thead><tr><th>Two lowest levels</th>${FAM.map(f => `<th>${f}</th>`).join("")}</tr></thead><tbody>${h}</tbody></table></div>
+  app.innerHTML = `${chartTabs()}<h2>Triple Chart</h2><div class="sub">The two lowest-level demons choose the row. The highest-level demon chooses the column.</div><div class="chart"><table id="tt"><thead><tr><th>Two lowest levels</th>${FAM.map(f => `<th>${f}</th>`).join("")}</tr></thead><tbody>${h}</tbody></table></div>
   <div class="card" style="margin-top:16px"><h3>Families</h3><table><tbody>${FAM.map((f, t) => `<tr><td><b>${f}</b></td><td>${T.tribeRaces[t].map(RN).join(", ")}</td></tr>`).join("")}</tbody></table></div>`;
   hover($("#tt"));
 }
