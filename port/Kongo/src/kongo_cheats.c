@@ -25,6 +25,13 @@
  *                         0x4000: in the party), and each one that levels up goes to the same stat screen (state 0xA,
  *                         0x8011B00C with 0x8012529A); the hero-only test of the first version left the partners at 1
  *                         (user 2026-12-14).
+ * 6. KONGO_CHEAT_DROPS=1  Every enemy that has an item drops it (user 2026-12-21). On a kill the battle overlay rolls
+ *                         rand8 (0x8004E780) against r*r/2, r = demon record +0x15 & 0xF (0 = never drops); the item is
+ *                         record +0x16. A second roll with record +0x17 gives a Magic Stone (or Jewel). Both rolls
+ *                         return 0 instead. A full stack (99) still drops nothing, as in the game.
+ * 7. KONGO_CHEAT_FIENDS=1 A fiend (David 291, Pale Rider 292, Daisoujou 293; Lv 99) replaces every fixed enemy that can
+ *                         be one (user 2026-12-21). The fixed enemy's script rolls 1/256 with command 27 [0, label] and
+ *                         jumps to a block that picks one of the three; that jump is always taken.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -35,6 +42,7 @@
 uint32_t psx_read_word(uint32_t addr);
 uint16_t psx_read_half(uint32_t addr);
 void psx_write_word(uint32_t addr, uint32_t v);
+void psx_write_half(uint32_t addr, uint16_t v);
 
 #define SMT1_GAME_BLOCK   0x800B72ACu  /* $gp+0x650 */
 #define SMT1_ALIGN_ADD    0x8004E648u
@@ -113,6 +121,54 @@ void kongo_cheats_pass(void) {
     if (g_mag && psx_read_word(b + OFF_MAG) != MAG_VALUE) psx_write_word(b + OFF_MAG, MAG_VALUE);
 }
 
+/* 6. KONGO_CHEAT_DROPS: see the header. The two rolls of the battle overlay call the 0..255 roll 0x8004E780 from
+ *    0x80123E58 (the demon's own item) and 0x80123EC8 (the Magic Stone / Jewel); both drop when the roll is <= r*r/2. */
+#define SMT1_RAND8          0x8004E780u
+#define SMT1_JAL_RAND8      0x0C0139E0u  /* jal 0x8004E780 */
+#define SMT1_DROP_RA        0x80123E60u
+#define SMT1_DROP2_RA       0x80123ED0u
+static int g_drops;
+
+static int rand8(CPUState *cpu) {
+    uint32_t ra = cpu->gpr[31];
+    if (g_drops && (ra == SMT1_DROP_RA || ra == SMT1_DROP2_RA) && psx_read_word(ra - 8) == SMT1_JAL_RAND8) {
+        cpu->gpr[2] = 0;  /* the lowest roll: always under the drop rate */
+        return 1;
+    }
+    return 0;
+}
+
+/* 7. KONGO_CHEAT_FIENDS: see the header. Script command 27 (0x80054378) jumps to label arg1 when the 0..255 roll is
+ *    <= arg0; a fixed enemy point opens with "27 [0, label]" whose target block sets group 0/1 (commands 15/26, opcode
+ *    bytes 0x4F/0x5A, two s16 args) to a fiend. The cheat takes that jump without the roll; the roll that picks which
+ *    of the three fiends comes still runs. */
+#define SMT1_SCRIPT_RJUMP   0x80054378u
+#define SMT1_FIEND_FIRST    291  /* David; 292 Pale Rider; 293 Daisoujou */
+#define SMT1_FIEND_LAST     293
+static int g_fiends;
+
+static int fiend_block(uint32_t t) {
+    for (uint32_t k = 0; k < 0x40; k += 2) {
+        uint16_t op = psx_read_half(t + k);
+        if ((op == 0x024Fu || op == 0x025Au) && psx_read_half(t + k + 2) == 0x00CCu) {
+            int16_t d = (int16_t)psx_read_half(t + k + 4);
+            if (d >= SMT1_FIEND_FIRST && d <= SMT1_FIEND_LAST) return 1;
+        }
+    }
+    return 0;
+}
+
+static int script_rjump(CPUState *cpu) {
+    uint32_t c = cpu->gpr[4];
+    if (psx_read_word(c + 0x60) != 0) return 0;
+    uint32_t labels = psx_read_word(c + 0x10), base = psx_read_word(c + 0x0C);
+    uint16_t lbl = psx_read_half(labels + 2 * psx_read_word(c + 0x64));
+    if (!fiend_block(base + lbl)) return 0;
+    psx_write_half(c + 0x8A, lbl);  /* what the command itself stores when the roll passes */
+    psx_write_half(c + 0x88, lbl);
+    return 1;
+}
+
 static int env_on(const char *n) {
     const char *v = getenv(n);
     return v && *v && *v != '0';
@@ -133,4 +189,8 @@ __attribute__((constructor)) static void kongo_cheats_register(void) {
     if (g_mag) func_override_add("kongo.cheat.mag", SMT1_MAG_ADD, mag_add, 0);
     if (g_points) func_override_add("kongo.cheat.level_points", SMT1_STAT_CALL, level_points, 0);
     if (g_xp > 1) func_override_add("kongo.cheat.exp", SMT1_EXP_LEVEL, exp_level, 0);
+    g_drops = env_on("KONGO_CHEAT_DROPS");
+    if (g_drops) func_override_add("kongo.cheat.rand8", SMT1_RAND8, rand8, 0);
+    g_fiends = env_on("KONGO_CHEAT_FIENDS");
+    if (g_fiends) func_override_add("kongo.cheat.fiends", SMT1_SCRIPT_RJUMP, script_rjump, 0);
 }
