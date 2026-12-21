@@ -239,7 +239,7 @@ static const char *const k_fsr_mode_ini[] = {"native", "quality"};           // 
 static const char *const k_reflex_ini[] = {"off", "on", "boost"};  // NVIDIA Reflex Low Latency (user 2026-12-07)
 static const char *const k_tech_ini[] = {"dlss", "fsr"};             // T072: NVIDIA DLSS or AMD FSR
 static const char *const k_fsr_model_ini[] = {"int8", "lite", "fsr3"};  // T072: FSR 4 INT8 / INT8 Lite / FSR 3.1
-static const int k_xp_mult[] = {1, 3, 5, 10, 16, 99, 255};  // T073
+static const int k_xp_mult[] = {1, 3, 5, 10, 16, 99, 255, 9999};  // T073
 static const int k_disc_speed[] = {1, 2, 4, 8, 16};         // T078 (kongo_loading.c)
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
 static const char *const k_icon_ini[] = {"auto", "xbox", "ps4", "ps5", "switch", "keyboard"};
@@ -301,7 +301,7 @@ static void load() {
         num("cheat_alignment_lock", g.cheat_align); num("cheat_macca", g.cheat_macca); num("cheat_magnetite", g.cheat_mag);
         num("cheat_level_points", g.cheat_points); num("cheat_drops", g.cheat_drops); num("cheat_fiends", g.cheat_fiends);
         if (!strcmp(k, "cheat_exp_multiplier")) {
-            for (int i = 0; i < 7; i++) if (atoi(v) == k_xp_mult[i]) g.cheat_xp = i;
+            for (int i = 0; i < 8; i++) if (atoi(v) == k_xp_mult[i]) g.cheat_xp = i;
         }
         if (!strcmp(k, "disc_speed")) {
             for (int i = 0; i < 5; i++) if (atoi(v) == k_disc_speed[i]) g.disc_speed = i;
@@ -833,8 +833,8 @@ static void tab_cheats() {  // T073 (kongo_cheats.c)
     cheat_box("Fiends garantidos", &g.cheat_fiends,
               "Os inimigos fixos que podem virar um fiend (David, Pale Rider ou Daisoujou, nível 99) sempre viram, em vez de 1 vez em 256.");
     ImGui::PushItemWidth(380 * g_scale);
-    const char *xp[7] = {T("Normal (1x)"), "3x", "5x", "10x", "16x", "99x", "255x"};
-    ImGui::Combo(T("XP ganho em batalhas"), &g.cheat_xp, xp, 7);
+    const char *xp[8] = {T("Normal (1x)"), "3x", "5x", "10x", "16x", "99x", "255x", "9999x"};
+    ImGui::Combo(T("XP ganho em batalhas"), &g.cheat_xp, xp, 8);
     ImGui::PopItemWidth();
     ImGui::TextDisabled("%s", T("Valem a partir da próxima vez que o jogo for aberto."));
 }

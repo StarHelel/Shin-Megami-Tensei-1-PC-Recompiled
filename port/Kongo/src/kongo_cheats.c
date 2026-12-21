@@ -12,7 +12,7 @@
  *                         the alignment outright (0x8004E6E0) still work.
  * 2. KONGO_CHEAT_MACCA=1  Macca set to 999 999 whenever it changes by anything other than the game's own add/spend
  *                         routine (0x8004C724): a new game, a loaded save. Spending works normally afterwards.
- * 3. KONGO_CHEAT_XP=N     Battle EXP x N (3, 5, 10, 16, 99 or 255). The battle overlay's reward loop gets the gain in
+ * 3. KONGO_CHEAT_XP=N     Battle EXP x N (3, 5, 10, 16, 99, 255 or 9999). The battle overlay's reward loop gets the gain in
  *                         s0 (from 0x80124E94) and calls 0x8004BB3C (returning to 0x8011AE78) before adding it to the
  *                         record; s0 is multiplied there, so the "gained N EXP" message shows the real amount too.
  * 4. KONGO_CHEAT_MAG=1    Magnetite fixed at 9 999: the add/spend routine (0x8004C790) changes nothing, and the value
@@ -182,7 +182,7 @@ __attribute__((constructor)) static void kongo_cheats_register(void) {
     const char *x = getenv("KONGO_CHEAT_XP");
     if (x && *x) {
         long m = strtol(x, NULL, 10);
-        if (m > 1 && m <= 255) g_xp = (uint32_t)m;
+        if (m > 1 && m <= 9999) g_xp = (uint32_t)m;
     }
     if (g_align) func_override_add("kongo.cheat.align_lock", SMT1_ALIGN_ADD, align_add, 0);
     if (g_macca) func_override_add("kongo.cheat.macca", SMT1_MACCA_ADD, macca_add, 0);
