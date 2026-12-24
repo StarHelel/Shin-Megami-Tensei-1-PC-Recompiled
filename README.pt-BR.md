@@ -20,7 +20,7 @@ seu próprio disco. O jogo é recompilado **no seu PC** durante a instalação.
   ["Shin Megami Tensei I - Battle Theme [Remix]"](https://youtu.be/rZcbfJxa5Us). No launcher (aba Áudio → Música de
   batalha) dá para voltar à música original.
 - Base: [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp) (PolyForm Noncommercial).
-- AMD FSR 3.1 (FidelityFX SDK) e NVIDIA DLSS (Streamline): baixados dos sites oficiais durante a instalação.
+- AMD FSR 4.1.2 e FSR 3.1 (FidelityFX SDK 2.4.0) e NVIDIA DLSS (Streamline): baixados dos sites oficiais durante a instalação.
 - Pacote de texturas 4K: demônios e personagens vêm da arte oficial (© **Atlus**; imagens da
   [Megami Tensei Wiki](https://megatenwiki.com)), com edição por IA no segundo quadro da animação (Qwen-Image). As
   demais texturas são ampliações por IA feitas com [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN),
@@ -93,7 +93,7 @@ extra): o jogo continua com a música original.
 | API | O que é |
 |---|---|
 | OpenGL | o renderizador OpenGL do PSXRecomp |
-| OpenGL + DirectX 12 (padrão) | imagem feita em OpenGL e apresentada em DirectX 12: **DLSS** (DLAA + Frame Generation 2x) em placas RTX, **FSR** nas outras |
+| OpenGL + DirectX 12 (padrão) | imagem feita em OpenGL e apresentada em DirectX 12: **DLSS** (DLAA + Frame Generation 2x) em placas RTX; nas outras, **AMD FSR 4.1.2** com AA nativo + **FSR 3.1 Frame Generation** 2x. Em placas que não são AMD, o FSR 4 usa o modelo INT8 (não oficial, como o OptiScaler) ou o INT8 Lite, mais leve |
 | **DirectX 12 nativo** | renderizador DirectX 12 próprio do Kongo com **AMD FSR 3.1.6** em qualquer placa: AA nativo (melhor imagem) ou Quality (mais leve), + **FSR Frame Generation 3.1.6** 2x |
 
 Também: resolução interna (até 4K), 30/60 FPS, texturas 4K, controles Xbox / PlayStation / Switch.
