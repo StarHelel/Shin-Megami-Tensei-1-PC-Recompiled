@@ -123,6 +123,14 @@ static const char *const k_tr[][3] = {
     {"Cada nível do personagem principal dá 5 pontos para distribuir nos atributos, em vez de 1.",
      "Each main character level gives 5 points to spend on attributes instead of 1.",
      "Cada nivel del personaje principal da 5 puntos para repartir en los atributos, en vez de 1."},
+    {"Drops de inimigos garantidos", "Guaranteed enemy drops", "Drops de enemigos garantizados"},
+    {"Todo inimigo que tem um item sempre o deixa ao morrer, e a Magic Stone / Jewel também sai sempre.",
+     "Every enemy that carries an item always drops it, and the Magic Stone / Jewel always drops too.",
+     "Todo enemigo que lleva un objeto siempre lo suelta, y la Magic Stone / Jewel también sale siempre."},
+    {"Fiends garantidos", "Guaranteed fiends", "Fiends garantizados"},
+    {"Os inimigos fixos que podem virar um fiend (David, Pale Rider ou Daisoujou, nível 99) sempre viram, em vez de 1 vez em 256.",
+     "Fixed enemies that can turn into a fiend (David, Pale Rider or Daisoujou, level 99) always do, instead of 1 time in 256.",
+     "Los enemigos fijos que pueden volverse un fiend (David, Pale Rider o Daisoujou, nivel 99) siempre lo hacen, en vez de 1 vez en 256."},
     {"Normal (1x)", "Normal (1x)", "Normal (1x)"},
     {"Valem a partir da próxima vez que o jogo for aberto.", "They apply the next time the game is opened.",
      "Se aplican la próxima vez que se abra el juego."},
@@ -231,7 +239,7 @@ static const char *const k_fsr_mode_ini[] = {"native", "quality"};           // 
 static const char *const k_reflex_ini[] = {"off", "on", "boost"};  // NVIDIA Reflex Low Latency (user 2026-12-07)
 static const char *const k_tech_ini[] = {"dlss", "fsr"};             // T072: NVIDIA DLSS or AMD FSR
 static const char *const k_fsr_model_ini[] = {"int8", "lite", "fsr3"};  // T072: FSR 4 INT8 / INT8 Lite / FSR 3.1
-static const int k_xp_mult[] = {1, 3, 5, 10, 16, 99, 255};  // T073
+static const int k_xp_mult[] = {1, 3, 5, 10, 16, 99, 255, 9999};  // T073
 static const int k_disc_speed[] = {1, 2, 4, 8, 16};         // T078 (kongo_loading.c)
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
 static const char *const k_icon_ini[] = {"auto", "xbox", "ps4", "ps5", "switch", "keyboard"};
@@ -248,7 +256,7 @@ struct Cfg {
     int inst_tex = 1;     // the install downloads the 4K texture pack (off: the game's own textures, less space)
     int battle_remix = 1;  // T071: 0 original battle music, 1 remix
     int disc_speed = 3;    // T078: index in k_disc_speed (8x)
-    int cheat_align = 0, cheat_macca = 0, cheat_mag = 0, cheat_xp = 0, cheat_points = 0;  // T073 (cheat_xp: index in k_xp_mult)
+    int cheat_align = 0, cheat_macca = 0, cheat_mag = 0, cheat_xp = 0, cheat_points = 0, cheat_drops = 0, cheat_fiends = 0;  // T073 (cheat_xp: index in k_xp_mult)
     std::string disc;
 };
 static Cfg g;
@@ -291,9 +299,9 @@ static void load() {
         num("pgxp", g.pgxp); num("confirm_west", g.confirm_west); num("volume", g.volume); num("spu_hq", g.spu_hq); num("stick_deadzone", g.stick_dz); num("battle_remix", g.battle_remix);
         num("install_textures", g.inst_tex);
         num("cheat_alignment_lock", g.cheat_align); num("cheat_macca", g.cheat_macca); num("cheat_magnetite", g.cheat_mag);
-        num("cheat_level_points", g.cheat_points);
+        num("cheat_level_points", g.cheat_points); num("cheat_drops", g.cheat_drops); num("cheat_fiends", g.cheat_fiends);
         if (!strcmp(k, "cheat_exp_multiplier")) {
-            for (int i = 0; i < 7; i++) if (atoi(v) == k_xp_mult[i]) g.cheat_xp = i;
+            for (int i = 0; i < 8; i++) if (atoi(v) == k_xp_mult[i]) g.cheat_xp = i;
         }
         if (!strcmp(k, "disc_speed")) {
             for (int i = 0; i < 5; i++) if (atoi(v) == k_disc_speed[i]) g.disc_speed = i;
@@ -316,8 +324,9 @@ static bool save() {
     fprintf(f, "textures_4k=%d\ntexture_filtering=%s\npgxp=%d\nbutton_icons=%s\nconfirm_west=%d\nvolume=%d\nspu_hq=%d\nstick_deadzone=%d\nbattle_remix=%d\ndisc=%s\n",
             g.tex4k, k_tex_ini[g.texfilter], g.pgxp, k_icon_ini[g.icons], g.confirm_west, g.volume, g.spu_hq, g.stick_dz,
             g.battle_remix, g.disc.c_str());
-    fprintf(f, "cheat_alignment_lock=%d\ncheat_macca=%d\ncheat_magnetite=%d\ncheat_exp_multiplier=%d\ncheat_level_points=%d\n",
-            g.cheat_align, g.cheat_macca, g.cheat_mag, k_xp_mult[g.cheat_xp], g.cheat_points);
+    fprintf(f, "cheat_alignment_lock=%d\ncheat_macca=%d\ncheat_magnetite=%d\ncheat_exp_multiplier=%d\ncheat_level_points=%d\n"
+               "cheat_drops=%d\ncheat_fiends=%d\n",
+            g.cheat_align, g.cheat_macca, g.cheat_mag, k_xp_mult[g.cheat_xp], g.cheat_points, g.cheat_drops, g.cheat_fiends);
     fprintf(f, "disc_speed=%d\ninstall_textures=%d\n", k_disc_speed[g.disc_speed], g.inst_tex);
     fclose(f);
     return true;
@@ -645,6 +654,8 @@ static bool launch() {
     SetEnvironmentVariableA("KONGO_CHEAT_MACCA", g.cheat_macca ? "1" : "0");
     SetEnvironmentVariableA("KONGO_CHEAT_MAG", g.cheat_mag ? "1" : "0");
     SetEnvironmentVariableA("KONGO_CHEAT_POINTS", g.cheat_points ? "1" : "0");
+    SetEnvironmentVariableA("KONGO_CHEAT_DROPS", g.cheat_drops ? "1" : "0");
+    SetEnvironmentVariableA("KONGO_CHEAT_FIENDS", g.cheat_fiends ? "1" : "0");
     SetEnvironmentVariableA("KONGO_CHEAT_XP", std::to_string(k_xp_mult[g.cheat_xp]).c_str());
     std::string dir = exe.substr(0, exe.find_last_of('\\'));
     write_confirm_layout(dir);
@@ -817,9 +828,13 @@ static void tab_cheats() {  // T073 (kongo_cheats.c)
     cheat_box("Magnetita 9.999 (travada)", &g.cheat_mag, "A magnetita fica sempre em 9.999: não aumenta nem diminui.");
     cheat_box("5 pontos de atributo por nível", &g.cheat_points,
               "Cada nível do personagem principal dá 5 pontos para distribuir nos atributos, em vez de 1.");
+    cheat_box("Drops de inimigos garantidos", &g.cheat_drops,
+              "Todo inimigo que tem um item sempre o deixa ao morrer, e a Magic Stone / Jewel também sai sempre.");
+    cheat_box("Fiends garantidos", &g.cheat_fiends,
+              "Os inimigos fixos que podem virar um fiend (David, Pale Rider ou Daisoujou, nível 99) sempre viram, em vez de 1 vez em 256.");
     ImGui::PushItemWidth(380 * g_scale);
-    const char *xp[7] = {T("Normal (1x)"), "3x", "5x", "10x", "16x", "99x", "255x"};
-    ImGui::Combo(T("XP ganho em batalhas"), &g.cheat_xp, xp, 7);
+    const char *xp[8] = {T("Normal (1x)"), "3x", "5x", "10x", "16x", "99x", "255x", "9999x"};
+    ImGui::Combo(T("XP ganho em batalhas"), &g.cheat_xp, xp, 8);
     ImGui::PopItemWidth();
     ImGui::TextDisabled("%s", T("Valem a partir da próxima vez que o jogo for aberto."));
 }
