@@ -6,6 +6,8 @@ Port de PC do *Shin Megami Tensei* de PlayStation (Japão, SLPS-03170) por **rec
 jogo vira C e é compilado como programa nativo do Windows sobre o [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp).
 O texto é trocado para **inglês** automaticamente na instalação (tradução de fãs v1.1 de Tom, Fothsid e FlashPV).
 
+**O jogo inteiro é jogável**: ele já foi zerado do começo ao fim no port.
+
 Projeto de fãs **gratuito**, sem relação com Atlus, SEGA ou Sony. **Não inclui nenhum arquivo do jogo**: você usa o
 seu próprio disco. O jogo é recompilado **no seu PC** durante a instalação.
 
@@ -94,7 +96,28 @@ extra): o jogo continua com a música original.
 | OpenGL + DirectX 12 (padrão) | imagem feita em OpenGL e apresentada em DirectX 12: **DLSS** (DLAA + Frame Generation 2x) em placas RTX, **FSR** nas outras |
 | **DirectX 12 nativo** | renderizador DirectX 12 próprio do Kongo com **AMD FSR 3.1.6** em qualquer placa: AA nativo (melhor imagem) ou Quality (mais leve), + **FSR Frame Generation 3.1.6** 2x |
 
-Também: resolução interna (até 4K), 30/60 FPS, texturas 4K, controles Xbox / PlayStation / Switch, cheats.
+Também: resolução interna (até 4K), 30/60 FPS, texturas 4K, controles Xbox / PlayStation / Switch.
+
+## Cheats (aba Cheats do launcher)
+
+Todos vêm desligados. Valem a partir da próxima vez que o jogo for aberto.
+
+| Cheat | O que faz |
+|---|---|
+| Travar alinhamento | Os pontos de alinhamento ganhos não mudam o alinhamento atual (Law / Neutral / Chaos) |
+| Dinheiro 999.999 | O dinheiro vira 999.999 ao começar ou carregar um jogo; gastar funciona normalmente |
+| Magnetita 9.999 (travada) | A magnetita fica sempre em 9.999 |
+| 5 pontos de atributo por nível | Cada nível do personagem principal dá 5 pontos para distribuir, em vez de 1 |
+| Drops de inimigos garantidos | Todo inimigo que tem um item sempre o deixa ao morrer |
+| Fiends garantidos | Os inimigos fixos que podem virar um fiend (David, Pale Rider ou Daisoujou) sempre viram, em vez de 1 vez em 256 |
+| XP ganho em batalhas | Multiplica o XP: 3x, 5x, 10x, 16x, 99x, 255x ou 9999x (a EXP continua parando em 9.999.999) |
+
+## Calculadora de fusão
+
+`SMT1FusionCalculator.exe` (Windows) e `SMT1FusionCalculator.apk` (Android 8.0 ou mais novo, interface para toque)
+mostram todas as fusões de demônios, inclusive as receitas de três demônios, com as regras tiradas do código do
+próprio jogo. Elas são geradas a partir do seu disco, por isso não vêm no download: veja
+[tools/fusion/README.md](tools/fusion/README.md) (em inglês).
 
 ## O que testar e relatar
 
@@ -107,7 +130,6 @@ Também: resolução interna (até 4K), 30/60 FPS, texturas 4K, controles Xbox /
 - Ainda não há pacote de vídeos (FMVs) em 4K: as cenas de vídeo rodam na resolução original. Quando ficar pronto, o
   instalador vai baixá-lo como faz com as texturas.
 - Cerca de 36 demônios ainda têm o visual antigo, ampliado por IA, em vez da arte oficial.
-- O jogo completo ainda não foi verificado do começo ao fim.
 
 ## Para desenvolvedores
 

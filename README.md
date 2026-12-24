@@ -6,6 +6,8 @@ A PC port of the PlayStation *Shin Megami Tensei* (Japan, SLPS-03170) by **stati
 is turned into C and compiled as a native Windows program on top of [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp).
 The text is switched to **English** automatically during installation (fan translation v1.1 by Tom, Fothsid and FlashPV).
 
+**The whole game is playable**: it has been played from start to finish on the port.
+
 A **free** fan project, not affiliated with Atlus, SEGA or Sony. **No game files are included**: you use your own
 disc. The game is recompiled **on your PC** during installation.
 
@@ -97,7 +99,27 @@ The loop points are times within the track, so any faithful copy works. If you s
 | OpenGL + DirectX 12 (default) | image drawn in OpenGL and presented in DirectX 12: **DLSS** (DLAA + Frame Generation 2x) on RTX cards, **FSR** on others |
 | **Native DirectX 12** | Kongo's own DirectX 12 renderer with **AMD FSR 3.1.6** on any card: native AA (best image) or Quality (lighter), + **FSR Frame Generation 3.1.6** 2x |
 
-Also: internal resolution (up to 4K), 30/60 FPS, 4K textures, Xbox / PlayStation / Switch controllers, cheats.
+Also: internal resolution (up to 4K), 30/60 FPS, 4K textures, Xbox / PlayStation / Switch controllers.
+
+## Cheats (launcher's Cheats tab)
+
+All off by default. They take effect the next time the game starts.
+
+| Cheat | What it does |
+|---|---|
+| Lock alignment | Alignment points you earn don't change your current alignment (Law / Neutral / Chaos) |
+| Money 999,999 | Money becomes 999,999 when you start or load a game; spending works normally |
+| Magnetite 9,999 (locked) | Magnetite stays at 9,999 |
+| 5 attribute points per level | Each level of the hero gives 5 points to spend instead of 1 |
+| Guaranteed enemy drops | Every enemy that carries an item always drops it |
+| Guaranteed fiends | Fixed enemies that can turn into a fiend (David, Pale Rider or Daisoujou) always do, instead of 1 time in 256 |
+| Battle XP | Multiplies the XP you earn: 3x, 5x, 10x, 16x, 99x, 255x or 9999x (EXP still stops at 9,999,999) |
+
+## Fusion calculator
+
+`SMT1FusionCalculator.exe` (Windows) and `SMT1FusionCalculator.apk` (Android 8.0 or newer, touch layout) list every
+demon fusion, including all three-demon recipes, with the rules taken from the game's own code. They are built from
+your disc, so they are not in the download: see [tools/fusion/README.md](tools/fusion/README.md).
 
 ## What to test and report
 
@@ -111,7 +133,6 @@ Also: internal resolution (up to 4K), 30/60 FPS, 4K textures, Xbox / PlayStation
 - There is no 4K video (FMV) pack yet: video scenes play at their original resolution. When it is ready, the
   installer will download it like the textures.
 - About 36 demons still have the older AI-upscaled look instead of the official artwork.
-- The full game has not yet been verified from start to finish.
 - The launcher starts in your Windows language (English, Portuguese or Spanish; change it in the menu at the top
   right), but the installer's progress log is in Portuguese.
 
