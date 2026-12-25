@@ -10,7 +10,11 @@
 // generation can be unlocked the same way, but it does not work there (KONGO_FSR_FG=ml, test only): other GPUs get
 // FSR FG 3.1.6. On an AMD GPU nothing is patched (FFX itself picks FSR 4 / ML frame generation where supported).
 //
-// KONGO_FSR_MODEL = int8 (default) | lite | fsr3 (non-AMD GPUs); KONGO_FSR_FG = fsr3 (default) | ml (non-AMD GPUs).
+// The full INT8 model is not the default: on an RTX 4060 Ti with driver 610.88 its output is all black whenever the
+// driver compiles its shaders anew (a renamed copy of Kongo.exe, and the SMT2 port, 2026-12-24; Kongo.exe itself still
+// worked, presumably from shaders cached earlier). INT8 Lite, compiled just as fresh, is correct.
+//
+// KONGO_FSR_MODEL = lite (default) | int8 (test only) | fsr3 (non-AMD GPUs); KONGO_FSR_FG = fsr3 (default) | ml (non-AMD GPUs).
 // The PS1 has no depth buffer and the renderer no motion vectors: constant far depth and zero motion, as for DLSS.
 #include "kongo_fsr.h"
 #include <windows.h>
@@ -200,7 +204,7 @@ bool load(ID3D12Device *dev, unsigned vendor_id, bool want_aa, bool want_fg) {
     const bool amd = vendor_id == 0x1002;
     if (!amd) {
         // FSR 4: one INT8 model (KONGO_FSR_MODEL), never FP8 (RDNA 4 only); "fsr3" keeps every FSR 4 model off
-        const int model = env_is("KONGO_FSR_MODEL", "fsr3") ? -1 : env_is("KONGO_FSR_MODEL", "lite") ? P_INT8_LITE : P_INT8;
+        const int model = env_is("KONGO_FSR_MODEL", "fsr3") ? -1 : env_is("KONGO_FSR_MODEL", "int8") ? P_INT8 : P_INT8_LITE;
         for (int i = P_FP8; i <= P_INT8_LITE; i++) providers[i].verdict = i == model;
         // ML frame generation only on request: forced on an RTX 4060 Ti its generated frames came out with dark blocks
         // all over them, the game dropped to ~53 VBlanks/s and the first context took 38 s (user video, 2026-12-08)
