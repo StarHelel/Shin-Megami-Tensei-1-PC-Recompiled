@@ -50,15 +50,15 @@ static const char *const k_tr[][3] = {
      "Renderizador DirectX 12 propio del port (el mismo de Xbox One X): FSR 3.1 y FSR Frame Generation 3.1. El Frame Generation se activa solo cuando el juego va a 30 FPS."},
     {"Tecnologia de imagem", "Image technology", "Tecnología de imagen"},
     {"Anti-aliasing", "Anti-aliasing", "Antialiasing"},
-    {"AMD FSR 4 (AA nativo, melhor imagem)", "AMD FSR 4 (native AA, best image)", "AMD FSR 4 (AA nativo, mejor imagen)"},
-    {"AMD FSR 4 Lite (AA nativo, mais leve)", "AMD FSR 4 Lite (native AA, lighter)", "AMD FSR 4 Lite (AA nativo, más ligero)"},
+    {"AMD FSR 4 (AA nativo)", "AMD FSR 4 (native AA)", "AMD FSR 4 (AA nativo)"},
+    {"AMD FSR 4 Lite (AA nativo, melhor imagem)", "AMD FSR 4 Lite (native AA, best image)", "AMD FSR 4 Lite (AA nativo, mejor imagen)"},
     {"AMD FSR 3.1 (AA nativo, o mais leve)", "AMD FSR 3.1 (native AA, lightest)", "AMD FSR 3.1 (AA nativo, el más ligero)"},
     {"FSR Frame Generation 2x", "FSR Frame Generation 2x", "FSR Frame Generation 2x"},
-    {"FSR 4 em placas que não são AMD usa o modelo INT8 (não oficial, um pouco mais pesado). O Frame Generation é o FSR 3.1 "
+    {"FSR 4 em placas que não são AMD usa o modelo INT8 Lite (não oficial). O Frame Generation é o FSR 3.1 "
      "(o FSR 4 com IA só roda em Radeon RX 9000).",
-     "On non-AMD cards FSR 4 uses the INT8 model (unofficial, a bit heavier). Frame Generation is FSR 3.1 "
+     "On non-AMD cards FSR 4 uses the INT8 Lite model (unofficial). Frame Generation is FSR 3.1 "
      "(the AI FSR 4 one runs only on Radeon RX 9000).",
-     "En tarjetas que no son AMD, FSR 4 usa el modelo INT8 (no oficial, algo más pesado). El Frame Generation es FSR 3.1 "
+     "En tarjetas que no son AMD, FSR 4 usa el modelo INT8 Lite (no oficial). El Frame Generation es FSR 3.1 "
      "(el FSR 4 con IA solo funciona en Radeon RX 9000)."},
     {"FSR: os arquivos do AMD FidelityFX ainda não foram instalados (aba Instalação).",
      "FSR: the AMD FidelityFX files are not installed yet (Install tab).",
@@ -238,7 +238,7 @@ static const char *const k_api_ini[] = {"opengl", "d3d12", "d3d12native"};  // T
 static const char *const k_fsr_mode_ini[] = {"native", "quality"};           // T075: native renderer FSR 3.1
 static const char *const k_reflex_ini[] = {"off", "on", "boost"};  // NVIDIA Reflex Low Latency (user 2026-12-07)
 static const char *const k_tech_ini[] = {"dlss", "fsr"};             // T072: NVIDIA DLSS or AMD FSR
-static const char *const k_fsr_model_ini[] = {"int8", "lite", "fsr3"};  // T072: FSR 4 INT8 / INT8 Lite / FSR 3.1
+static const char *const k_fsr_model_ini[] = {"lite", "fsr3"};  // T072: FSR 4 INT8 Lite / FSR 3.1 (an old "int8" reads as lite: black image, kongo_fsr.cpp)
 static const int k_xp_mult[] = {1, 3, 5, 10, 16, 99, 255, 9999};  // T073
 static const int k_disc_speed[] = {1, 2, 4, 8, 16};         // T078 (kongo_loading.c)
 static const char *const k_tex_ini[] = {"nearest", "bilinear", "stable"};
@@ -292,7 +292,7 @@ static void load() {
         num("frame_generation", g.fg);
         pick("reflex", g.reflex, k_reflex_ini, 3);
         pick("upscaler", g.tech, k_tech_ini, 2);
-        pick("fsr_model", g.fsr_model, k_fsr_model_ini, 3);
+        pick("fsr_model", g.fsr_model, k_fsr_model_ini, 2);
         pick("texture_filtering", g.texfilter, k_tex_ini, 3);
         pick("button_icons", g.icons, k_icon_ini, 6);
         num("fullscreen", g.fullscreen); num("fps60", g.fps60); num("vsync", g.vsync); num("textures_4k", g.tex4k);
@@ -717,11 +717,11 @@ static void tab_graphics() {
         g.dlss = sel > 0;
         if (sel > 0) g.fsr_mode = sel - 1;
     } else if (tech == 1) {
-        // FSR AA: off / on, and on a card that is not AMD the model (INT8, INT8 Lite or FSR 3.1)
-        static const char *const aa[] = {"Desligado", "AMD FSR 4 (AA nativo, melhor imagem)", "AMD FSR 4 Lite (AA nativo, mais leve)",
-                                         "AMD FSR 3.1 (AA nativo, o mais leve)"};
+        // FSR AA: off / on, and on a card that is not AMD the model (INT8 Lite or FSR 3.1)
+        const char *const aa[] = {"Desligado", g_amd ? "AMD FSR 4 (AA nativo)" : "AMD FSR 4 Lite (AA nativo, melhor imagem)",
+                                  "AMD FSR 3.1 (AA nativo, o mais leve)"};
         int sel = g.dlss ? 1 + (g_amd ? 0 : g.fsr_model) : 0;
-        combo("Anti-aliasing", &sel, aa, g_amd ? 2 : 4);
+        combo("Anti-aliasing", &sel, aa, g_amd ? 2 : 3);
         g.dlss = sel > 0;
         if (sel > 0 && !g_amd) g.fsr_model = sel - 1;
     } else {
@@ -747,7 +747,7 @@ static void tab_graphics() {
         ImGui::PopTextWrapPos();
     } else if (tech == 1) {
         ImGui::TextDisabled("%s", T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));
-        if (!g_amd) ImGui::PushTextWrapPos(0), ImGui::TextDisabled("%s", T("FSR 4 em placas que não são AMD usa o modelo INT8 (não oficial, um pouco mais pesado). O Frame Generation é o FSR 3.1 "
+        if (!g_amd) ImGui::PushTextWrapPos(0), ImGui::TextDisabled("%s", T("FSR 4 em placas que não são AMD usa o modelo INT8 Lite (não oficial). O Frame Generation é o FSR 3.1 "
                                                "(o FSR 4 com IA só roda em Radeon RX 9000).")), ImGui::PopTextWrapPos();
     } else {
         ImGui::TextDisabled("%s %s", T("Preset K forçado."), T("Gera um quadro a mais entre dois do jogo: 30 FPS viram 60 na tela."));

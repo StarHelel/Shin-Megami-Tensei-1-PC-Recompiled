@@ -96,7 +96,7 @@ The loop points are times within the track, so any faithful copy works. If you s
 | API | What it is |
 |---|---|
 | OpenGL | PSXRecomp's OpenGL renderer |
-| OpenGL + DirectX 12 (default) | image drawn in OpenGL and presented in DirectX 12: **DLSS** (DLAA + Frame Generation 2x) on RTX cards; on other cards **AMD FSR 4.1.2** native AA + **FSR 3.1 Frame Generation** 2x. On cards that are not AMD, FSR 4 uses the INT8 model (unofficial, like OptiScaler) or the lighter INT8 Lite |
+| OpenGL + DirectX 12 (default) | image drawn in OpenGL and presented in DirectX 12: **DLSS** (DLAA + Frame Generation 2x) on RTX cards; on other cards **AMD FSR 4.1.2** native AA + **FSR 3.1 Frame Generation** 2x. On cards that are not AMD, FSR 4 uses the INT8 Lite model (unofficial, like OptiScaler) |
 | **Native DirectX 12** | Kongo's own DirectX 12 renderer with **AMD FSR 3.1.6** on any card: native AA (best image) or Quality (lighter), + **FSR Frame Generation 3.1.6** 2x |
 
 Also: internal resolution (up to 4K), 30/60 FPS, 4K textures, Xbox / PlayStation / Switch controllers.

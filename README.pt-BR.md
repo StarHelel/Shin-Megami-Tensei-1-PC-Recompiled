@@ -93,7 +93,7 @@ extra): o jogo continua com a música original.
 | API | O que é |
 |---|---|
 | OpenGL | o renderizador OpenGL do PSXRecomp |
-| OpenGL + DirectX 12 (padrão) | imagem feita em OpenGL e apresentada em DirectX 12: **DLSS** (DLAA + Frame Generation 2x) em placas RTX; nas outras, **AMD FSR 4.1.2** com AA nativo + **FSR 3.1 Frame Generation** 2x. Em placas que não são AMD, o FSR 4 usa o modelo INT8 (não oficial, como o OptiScaler) ou o INT8 Lite, mais leve |
+| OpenGL + DirectX 12 (padrão) | imagem feita em OpenGL e apresentada em DirectX 12: **DLSS** (DLAA + Frame Generation 2x) em placas RTX; nas outras, **AMD FSR 4.1.2** com AA nativo + **FSR 3.1 Frame Generation** 2x. Em placas que não são AMD, o FSR 4 usa o modelo INT8 Lite (não oficial, como o OptiScaler) |
 | **DirectX 12 nativo** | renderizador DirectX 12 próprio do Kongo com **AMD FSR 3.1.6** em qualquer placa: AA nativo (melhor imagem) ou Quality (mais leve), + **FSR Frame Generation 3.1.6** 2x |
 
 Também: resolução interna (até 4K), 30/60 FPS, texturas 4K, controles Xbox / PlayStation / Switch.
