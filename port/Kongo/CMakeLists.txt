@@ -103,25 +103,39 @@ foreach(_dll amd_fidelityfx_loader_dx12.dll amd_fidelityfx_upscaler_dx12.dll amd
 endforeach()
 
 # [KONGO] T074: native Direct3D 12 renderer backend (renderer = "d3d12"), the base of the UWP / Xbox One X port. Its
-# HLSL shaders are compiled by fxc (Windows SDK) to shader model 5.1 headers at build time.
+# HLSL shaders become shader model 5.1 headers at build time, compiled by the d3dcompiler_47.dll that comes with Windows
+# (hlsl2h.c): players do not have the Windows SDK and its fxc.exe.
 set(_KONGO_D3D_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/d3d12")
 set(_KONGO_D3D_GEN "${CMAKE_CURRENT_BINARY_DIR}/kongo_d3d12_gen")
-file(GLOB _KONGO_SDK_BINS "C:/Program Files (x86)/Windows Kits/10/bin/10.*/x64")
-list(SORT _KONGO_SDK_BINS)
-list(REVERSE _KONGO_SDK_BINS)
-find_program(KONGO_FXC fxc PATHS ${_KONGO_SDK_BINS} REQUIRED)
+if(MSVC) # the UWP build (uwp/build_uwp.cmd): it needs the Windows SDK anyway, and its linker only makes UWP programs
+    file(GLOB _KONGO_SDK_BINS "C:/Program Files (x86)/Windows Kits/10/bin/10.*/x64")
+    list(SORT _KONGO_SDK_BINS)
+    list(REVERSE _KONGO_SDK_BINS)
+    find_program(KONGO_FXC fxc PATHS ${_KONGO_SDK_BINS} REQUIRED)
+else()
+    add_executable(kongo-hlsl2h "${_KONGO_D3D_DIR}/hlsl2h.c")
+    target_link_options(kongo-hlsl2h PRIVATE -static)
+    # not beside the game: the launcher opens the first .exe of that folder
+    set_target_properties(kongo-hlsl2h PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_KONGO_D3D_GEN}")
+endif()
 set(_KONGO_D3D_HEADERS)
 foreach(_entry geo:vs geo:ps tex:vs tex:ps blit:vs blit:ps pack:cs present:vs present:ps)
     string(REPLACE ":" ";" _parts "${_entry}")
     list(GET _parts 0 _prog)
     list(GET _parts 1 _stage)
     set(_out "${_KONGO_D3D_GEN}/kongo_d3d12_shaders/${_prog}_${_stage}.h")
+    set(_hlsl "${_KONGO_D3D_DIR}/shaders/${_prog}.hlsl")
+    if(MSVC)
+        set(_compile "${KONGO_FXC}" /nologo /T ${_stage}_5_1 /E ${_stage}_main /O3 /Vn k_${_prog}_${_stage}
+            /Fh "${_out}" "${_hlsl}")
+    else()
+        set(_compile kongo-hlsl2h "${_hlsl}" ${_stage}_main ${_stage}_5_1 k_${_prog}_${_stage} "${_out}")
+    endif()
     add_custom_command(OUTPUT "${_out}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${_KONGO_D3D_GEN}/kongo_d3d12_shaders"
-        COMMAND "${KONGO_FXC}" /nologo /T ${_stage}_5_1 /E ${_stage}_main /O3 /Vn k_${_prog}_${_stage}
-                /Fh "${_out}" "${_KONGO_D3D_DIR}/shaders/${_prog}.hlsl"
-        DEPENDS "${_KONGO_D3D_DIR}/shaders/${_prog}.hlsl"
-        COMMENT "fxc ${_prog}.hlsl (${_stage})"
+        COMMAND ${_compile}
+        DEPENDS "${_hlsl}" $<$<NOT:$<BOOL:${MSVC}>>:kongo-hlsl2h>
+        COMMENT "HLSL ${_prog} (${_stage})"
         VERBATIM)
     list(APPEND _KONGO_D3D_HEADERS "${_out}")
 endforeach()
