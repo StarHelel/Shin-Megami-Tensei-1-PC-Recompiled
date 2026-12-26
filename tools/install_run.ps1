@@ -97,20 +97,8 @@ foreach ($g in $deps.git) {
 }
 Run $python @("$root\third_party\psxrecomp\psxrecomp_cli.py", 'ensure-toolchain')
 Add-ToolchainPath
-# Kongo's marked fixes to PSXRecomp (docs/UPSTREAM.md): idempotent, they stop the install if an anchor moved
-Run $python @('-I', "$root\tools\upstream\patch_test_registration.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_hd_texture_budget.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_d3d12_present.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_fmv_hd_4k.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_d3d12_renderer.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_d3d12_hd_textures.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_d3d12_fmv_hd.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_d3d12_scale.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_msvc_abi.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_hd_savestate_texupload.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_uwp_desktop_apis.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_uwp_file_anchors.py", "$root\third_party\psxrecomp")
-Run $python @('-I', "$root\tools\upstream\patch_uwp_perf.py", "$root\third_party\psxrecomp")
+# Kongo's marked fixes to PSXRecomp (docs/UPSTREAM.md): always from its original files, so installing again works; stops if an anchor moved
+Run $python @('-I', "$root\tools\upstream\apply_all.py", "$root\third_party\psxrecomp", "$root\build\psxrecomp_previous.patch")
 # fmt 9.1 (bundled by PSXRecomp) rejects its own format strings as consteval under clang 22: [KONGO] T011
 $env:CXXFLAGS = '-DFMT_CONSTEVAL='
 
